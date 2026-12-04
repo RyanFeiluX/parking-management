@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Request, Depends
+from fastapi import APIRouter, Request, Depends, HTTPException, status
 from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from datetime import datetime
@@ -26,6 +26,24 @@ def log_operation(db: Session, user_id: int, action_type: str, target: str, deta
 def calculate_payment_status(vehicle, db):
     from ..utils import get_vehicle_payment_status
     return get_vehicle_payment_status(vehicle, db)
+
+def build_resident_list_context(db):
+    """Build the resident list rows with vehicle/expired counts."""
+    residents = db.query(Resident).all()
+    resident_data = []
+    for r in residents:
+        vehicle_count = len(r.vehicles)
+        expired_count = 0
+        for v in r.vehicles:
+            status = calculate_payment_status(v, db)
+            if status["status"] == "过期":
+                expired_count += 1
+        resident_data.append({
+            "resident": r,
+            "vehicle_count": vehicle_count,
+            "expired_count": expired_count
+        })
+    return resident_data
 
 def build_resident_detail_context(resident, db, request, user, extra=None):
     """Build the common template context for the resident detail page.
@@ -128,20 +146,38 @@ async def add_resident(request: Request, user: dict = Depends(require_role("admi
     owner_name = form_data.get("owner_name")
     phone = form_data.get("phone")
     remark = form_data.get("remark")
+    is_special = form_data.get("is_special") == "on"
+    special_room_number = form_data.get("special_room_number", "").strip()
+    special_description = form_data.get("special_description", "").strip()
+    special_status = form_data.get("special_status", "有效")
     
     db = request.state.db
     area_options = get_area_options(db)
     
-    # 生成房号
-    room_number = generate_room_number(area, building, unit, room, db)
+    # Special room creation: only super_admin is allowed.
+    if is_special and user["role"] != "super_admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅超级管理员可创建特殊户号")
     
-    if not room_number:
-        return templates.TemplateResponse("residents/form.html", {
-            "request": request,
-            "current_user": user,
-            "error": "请至少填写楼号",
-            "area_options": area_options
-        })
+    if is_special:
+        # Free-text room number, no pattern generation.
+        room_number = special_room_number
+        if not room_number:
+            return templates.TemplateResponse("residents/form.html", {
+                "request": request,
+                "current_user": user,
+                "error": "特殊户号的房号不能为空",
+                "area_options": area_options
+            })
+    else:
+        # Generate room number from segments (existing flow).
+        room_number = generate_room_number(area, building, unit, room, db)
+        if not room_number:
+            return templates.TemplateResponse("residents/form.html", {
+                "request": request,
+                "current_user": user,
+                "error": "请至少填写楼号",
+                "area_options": area_options
+            })
     
     existing = db.query(Resident).filter_by(room_number=room_number).first()
     if existing:
@@ -156,29 +192,19 @@ async def add_resident(request: Request, user: dict = Depends(require_role("admi
         room_number=room_number,
         owner_name=owner_name,
         phone=phone,
-        remark=remark
+        remark=remark,
+        is_special=is_special,
+        status=special_status if is_special else "有效",
+        description=special_description if is_special else None,
     )
     db.add(resident)
     db.commit()
     
     client_host = request.client.host if request.client else "unknown"
-    log_operation(db, user["user_id"], "create_resident", f"住户 {room_number}", f"创建住户: {owner_name}", client_host)
+    tag = "[特殊户号]" if is_special else ""
+    log_operation(db, user["user_id"], "create_resident", f"住户 {room_number}", f"创建住户{tag}: {owner_name}", client_host)
     
-    residents = db.query(Resident).all()
-    resident_data = []
-    for r in residents:
-        vehicle_count = len(r.vehicles)
-        expired_count = 0
-        for v in r.vehicles:
-            status = calculate_payment_status(v, db)
-            if status["status"] == "过期":
-                expired_count += 1
-        resident_data.append({
-            "resident": r,
-            "vehicle_count": vehicle_count,
-            "expired_count": expired_count
-        })
-    
+    resident_data = build_resident_list_context(db)
     return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "success": "住户创建成功"})
 
 @router.get("/{resident_id}")
@@ -211,9 +237,11 @@ async def edit_resident_page(request: Request, resident_id: int, user: dict = De
     db = request.state.db
     resident = db.query(Resident).filter_by(id=resident_id).first()
     if not resident:
-        residents = db.query(Resident).all()
-        resident_data = [{"resident": r, "vehicle_count": len(r.vehicles), "expired_count": 0} for r in residents]
+        resident_data = build_resident_list_context(db)
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "error": "住户不存在"})
+    # Special residents: only super_admin can edit.
+    if resident.is_special and user["role"] != "super_admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅超级管理员可编辑特殊户号")
     return templates.TemplateResponse("residents/form.html", {"request": request, "current_user": user, "resident": resident})
 
 @router.post("/{resident_id}/edit")
@@ -226,33 +254,44 @@ async def edit_resident(request: Request, resident_id: int, user: dict = Depends
     db = request.state.db
     resident = db.query(Resident).filter_by(id=resident_id).first()
     if not resident:
-        residents = db.query(Resident).all()
-        resident_data = [{"resident": r, "vehicle_count": len(r.vehicles), "expired_count": 0} for r in residents]
+        resident_data = build_resident_list_context(db)
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "error": "住户不存在"})
+    
+    # Special residents: only super_admin can edit.
+    if resident.is_special and user["role"] != "super_admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅超级管理员可编辑特殊户号")
     
     resident.owner_name = owner_name
     resident.phone = phone
     resident.remark = remark
+    
+    if resident.is_special:
+        # Super_admin can also update room_number, description and status.
+        new_room_number = form_data.get("special_room_number", "").strip()
+        new_description = form_data.get("special_description", "").strip()
+        new_status = form_data.get("special_status", "有效")
+        
+        if new_room_number and new_room_number != resident.room_number:
+            existing = db.query(Resident).filter_by(room_number=new_room_number).first()
+            if existing:
+                return templates.TemplateResponse("residents/form.html", {
+                    "request": request,
+                    "current_user": user,
+                    "resident": resident,
+                    "error": f"房号 {new_room_number} 已存在",
+                    "area_options": get_area_options(db),
+                })
+            resident.room_number = new_room_number
+        resident.description = new_description
+        resident.status = new_status
+    
     db.commit()
     
     client_host = request.client.host if request.client else "unknown"
-    log_operation(db, user["user_id"], "update_resident", f"住户 {resident.room_number}", f"修改住户信息", client_host)
+    tag = "[特殊户号]" if resident.is_special else ""
+    log_operation(db, user["user_id"], "update_resident", f"住户 {resident.room_number}", f"修改住户信息{tag}", client_host)
     
-    residents = db.query(Resident).all()
-    resident_data = []
-    for r in residents:
-        vehicle_count = len(r.vehicles)
-        expired_count = 0
-        for v in r.vehicles:
-            status = calculate_payment_status(v, db)
-            if status["status"] == "过期":
-                expired_count += 1
-        resident_data.append({
-            "resident": r,
-            "vehicle_count": vehicle_count,
-            "expired_count": expired_count
-        })
-    
+    resident_data = build_resident_list_context(db)
     return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "success": "住户信息已更新"})
 
 @router.post("/{resident_id}/delete")
@@ -260,11 +299,15 @@ async def delete_resident(request: Request, resident_id: int, user: dict = Depen
     db = request.state.db
     resident = db.query(Resident).filter_by(id=resident_id).first()
     if not resident:
-        residents = db.query(Resident).all()
-        resident_data = [{"resident": r, "vehicle_count": len(r.vehicles), "expired_count": 0} for r in residents]
+        resident_data = build_resident_list_context(db)
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "error": "住户不存在"})
     
+    # Special residents: only super_admin can delete.
+    if resident.is_special and user["role"] != "super_admin":
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅超级管理员可删除特殊户号")
+    
     target_name = f"住户 {resident.room_number}"
+    tag = "[特殊户号]" if resident.is_special else ""
     
     for vehicle in resident.vehicles:
         db.query(PaymentRecord).filter_by(vehicle_id=vehicle.id).delete()
@@ -274,21 +317,7 @@ async def delete_resident(request: Request, resident_id: int, user: dict = Depen
     db.commit()
     
     client_host = request.client.host if request.client else "unknown"
-    log_operation(db, user["user_id"], "delete_resident", target_name, "删除住户及关联车辆", client_host)
+    log_operation(db, user["user_id"], "delete_resident", target_name, f"删除住户及关联车辆{tag}", client_host)
     
-    residents = db.query(Resident).all()
-    resident_data = []
-    for r in residents:
-        vehicle_count = len(r.vehicles)
-        expired_count = 0
-        for v in r.vehicles:
-            status = calculate_payment_status(v, db)
-            if status["status"] == "过期":
-                expired_count += 1
-        resident_data.append({
-            "resident": r,
-            "vehicle_count": vehicle_count,
-            "expired_count": expired_count
-        })
-    
+    resident_data = build_resident_list_context(db)
     return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "success": "住户已删除"})

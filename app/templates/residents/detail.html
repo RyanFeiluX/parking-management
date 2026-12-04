@@ -19,13 +19,37 @@
             <div class="card-header">
                 <div class="d-flex justify-content-between">
                     <div>
-                        <h3>房号: {{ resident.room_number }}</h3>
+                        <h3>
+                            房号: {{ resident.room_number }}
+                            {% if resident.is_special %}
+                            <span class="badge bg-warning text-dark ms-2">特殊</span>
+                            {% if resident.status == '失效' %}
+                            <span class="badge bg-secondary ms-1">失效</span>
+                            {% endif %}
+                            {% endif %}
+                        </h3>
                         <p class="text-muted">业主: {{ resident.owner_name }} | 电话: {{ resident.phone or '-' }}</p>
+                        {% if resident.is_special %}
+                        <p class="text-muted mb-0">
+                            状态: {{ resident.status }}
+                            {% if resident.description %}
+                            | 描述: {{ resident.description }}
+                            {% endif %}
+                        </p>
+                        {% endif %}
                     </div>
+                    {% if resident.is_special %}
+                    {% if current_user.role == 'super_admin' %}
+                    <div>
+                        <a href="/residents/{{ resident.id }}/edit" class="btn btn-sm btn-primary">编辑住户</a>
+                    </div>
+                    {% endif %}
+                    {% else %}
                     {% if current_user.role in ['admin', 'super_admin'] %}
                     <div>
                         <a href="/residents/{{ resident.id }}/edit" class="btn btn-sm btn-primary">编辑住户</a>
                     </div>
+                    {% endif %}
                     {% endif %}
                 </div>
             </div>
@@ -34,11 +58,21 @@
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <span>车辆列表 ({{ vehicles|length }}/8)</span>
-                {% if current_user.role in ['admin', 'super_admin'] %}
-                    {% if vehicles|length < 8 %}
-                    <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addVehicleModal">+ 添加车辆</button>
-                    {% else %}
-                    <span class="text-muted small">已达上限</span>
+                {% if resident.is_special %}
+                    {% if current_user.role == 'super_admin' %}
+                        {% if vehicles|length < 8 %}
+                        <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addVehicleModal">+ 添加车辆</button>
+                        {% else %}
+                        <span class="text-muted small">已达上限</span>
+                        {% endif %}
+                    {% endif %}
+                {% else %}
+                    {% if current_user.role in ['admin', 'super_admin'] %}
+                        {% if vehicles|length < 8 %}
+                        <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addVehicleModal">+ 添加车辆</button>
+                        {% else %}
+                        <span class="text-muted small">已达上限</span>
+                        {% endif %}
                     {% endif %}
                 {% endif %}
             </div>
@@ -103,24 +137,46 @@
                             </td>
                             <td>
                                 <a href="/vehicles/{{ item.vehicle.id }}/edit" class="btn btn-sm btn-info">编辑</a>
-                                {% if current_user.role in ['admin', 'super_admin'] %}
-                                <button type="button" class="btn btn-sm btn-warning"
-                                        onclick="openReplaceModal({{ item.vehicle.id }}, '{{ item.vehicle.plate_number }}', {{ item.vehicle.sort_order }})">
-                                    替换
-                                </button>
-                                {% if item.vehicle.sort_order > 1 %}
-                                <form action="/vehicles/{{ item.vehicle.id }}/move-up" method="post" class="d-inline">
-                                    <button type="submit" class="btn btn-sm btn-secondary">↑上移</button>
-                                </form>
-                                {% endif %}
-                                {% if item.vehicle.sort_order < max_sort_order %}
-                                <form action="/vehicles/{{ item.vehicle.id }}/move-down" method="post" class="d-inline">
-                                    <button type="submit" class="btn btn-sm btn-secondary">↓下移</button>
-                                </form>
-                                {% endif %}
-                                <form action="/vehicles/{{ item.vehicle.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定删除？')">
-                                    <button type="submit" class="btn btn-sm btn-danger">删除</button>
-                                </form>
+                                {% if resident.is_special %}
+                                    {% if current_user.role == 'super_admin' %}
+                                    <button type="button" class="btn btn-sm btn-warning"
+                                            onclick="openReplaceModal({{ item.vehicle.id }}, '{{ item.vehicle.plate_number }}', {{ item.vehicle.sort_order }})">
+                                        替换
+                                    </button>
+                                    {% if item.vehicle.sort_order > 1 %}
+                                    <form action="/vehicles/{{ item.vehicle.id }}/move-up" method="post" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-secondary">↑上移</button>
+                                    </form>
+                                    {% endif %}
+                                    {% if item.vehicle.sort_order < max_sort_order %}
+                                    <form action="/vehicles/{{ item.vehicle.id }}/move-down" method="post" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-secondary">↓下移</button>
+                                    </form>
+                                    {% endif %}
+                                    <form action="/vehicles/{{ item.vehicle.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定删除？')">
+                                        <button type="submit" class="btn btn-sm btn-danger">删除</button>
+                                    </form>
+                                    {% endif %}
+                                {% else %}
+                                    {% if current_user.role in ['admin', 'super_admin'] %}
+                                    <button type="button" class="btn btn-sm btn-warning"
+                                            onclick="openReplaceModal({{ item.vehicle.id }}, '{{ item.vehicle.plate_number }}', {{ item.vehicle.sort_order }})">
+                                        替换
+                                    </button>
+                                    {% if item.vehicle.sort_order > 1 %}
+                                    <form action="/vehicles/{{ item.vehicle.id }}/move-up" method="post" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-secondary">↑上移</button>
+                                    </form>
+                                    {% endif %}
+                                    {% if item.vehicle.sort_order < max_sort_order %}
+                                    <form action="/vehicles/{{ item.vehicle.id }}/move-down" method="post" class="d-inline">
+                                        <button type="submit" class="btn btn-sm btn-secondary">↓下移</button>
+                                    </form>
+                                    {% endif %}
+                                    <form action="/vehicles/{{ item.vehicle.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定删除？')">
+                                        <button type="submit" class="btn btn-sm btn-danger">删除</button>
+                                    </form>
+                                    {% endif %}
                                 {% endif %}
                             </td>
                         </tr>

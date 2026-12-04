@@ -30,6 +30,9 @@ class ResidentBase(BaseModel):
     owner_name: str
     phone: Optional[str] = None
     remark: Optional[str] = None
+    is_special: bool = False
+    status: str = "有效"
+    description: Optional[str] = None
 
 class ResidentCreate(ResidentBase):
     pass
@@ -38,6 +41,8 @@ class ResidentUpdate(BaseModel):
     owner_name: Optional[str] = None
     phone: Optional[str] = None
     remark: Optional[str] = None
+    description: Optional[str] = None
+    status: Optional[str] = None
 
 class ResidentResponse(ResidentBase):
     id: int

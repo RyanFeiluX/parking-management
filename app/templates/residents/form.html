@@ -21,12 +21,57 @@
                 {% endif %}
                 <form method="post">
                     {% if resident %}
+                    <!-- ========== Edit mode ========== -->
+                    {% if resident.is_special %}
+                    <!-- Special resident: all fields editable (super_admin only, enforced server-side) -->
+                    <div class="mb-3">
+                        <label class="form-label">房号（商铺）</label>
+                        <input type="text" name="special_room_number" class="form-control" value="{{ resident.room_number }}" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">状态</label>
+                        <select name="special_status" class="form-control">
+                            <option value="有效" {% if resident.status == '有效' %}selected{% endif %}>有效</option>
+                            <option value="失效" {% if resident.status == '失效' %}selected{% endif %}>失效</option>
+                        </select>
+                    </div>
+                    {% else %}
                     <div class="mb-3">
                         <label class="form-label">房号</label>
                         <input type="text" name="room_number" class="form-control" value="{{ resident.room_number }}" disabled>
                     </div>
-                    {% else %}
+                    {% endif %}
                     <div class="mb-3">
+                        <label class="form-label">业主姓名</label>
+                        <input type="text" name="owner_name" class="form-control" value="{{ resident.owner_name if resident else '' }}" required>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">联系电话</label>
+                        <input type="text" name="phone" class="form-control" value="{{ resident.phone if resident else '' }}">
+                    </div>
+                    {% if resident.is_special %}
+                    <div class="mb-3">
+                        <label class="form-label">描述（承租户变更说明）</label>
+                        <textarea name="special_description" class="form-control" rows="3" placeholder="如：2024年5月租户变更为XX公司">{{ resident.description or '' }}</textarea>
+                    </div>
+                    {% endif %}
+                    <div class="mb-3">
+                        <label class="form-label">备注</label>
+                        <textarea name="remark" class="form-control" rows="3">{{ resident.remark if resident else '' }}</textarea>
+                    </div>
+                    {% else %}
+                    <!-- ========== Add mode ========== -->
+                    {% if current_user.role == 'super_admin' %}
+                    <div class="mb-3 form-check">
+                        <input class="form-check-input" type="checkbox" id="isSpecial" name="is_special" onchange="toggleSpecialMode()">
+                        <label class="form-check-label" for="isSpecial">
+                            <strong>特殊户号（商铺）</strong>：自由填写房号，不按分段规则生成
+                        </label>
+                    </div>
+                    {% endif %}
+
+                    <!-- Segment-based room input (hidden when special mode is on) -->
+                    <div class="mb-3" id="segmentRoomBlock">
                         <label class="form-label">房号（分段填写）</label>
                         <div class="row g-2">
                             <div class="col-md-3">
@@ -52,19 +97,33 @@
                         </div>
                         <div id="roomPreview" class="mt-2 text-muted small"></div>
                     </div>
-                    {% endif %}
+
+                    <!-- Free-text room input (visible only in special mode) -->
+                    <div class="mb-3" id="specialRoomBlock" style="display:none;">
+                        <label class="form-label">房号（自由填写）</label>
+                        <input type="text" name="special_room_number" class="form-control" id="specialRoomInput" placeholder="如：商铺A-101">
+                        <label class="form-label mt-2">状态</label>
+                        <select name="special_status" class="form-control" id="specialStatusSelect">
+                            <option value="有效">有效</option>
+                            <option value="失效">失效</option>
+                        </select>
+                        <label class="form-label mt-2">描述（承租户变更说明）</label>
+                        <textarea name="special_description" class="form-control" rows="3" placeholder="如：2024年5月租户变更为XX公司"></textarea>
+                    </div>
+
                     <div class="mb-3">
                         <label class="form-label">业主姓名</label>
-                        <input type="text" name="owner_name" class="form-control" value="{{ resident.owner_name if resident else '' }}" required>
+                        <input type="text" name="owner_name" class="form-control" required>
                     </div>
                     <div class="mb-3">
                         <label class="form-label">联系电话</label>
-                        <input type="text" name="phone" class="form-control" value="{{ resident.phone if resident else '' }}">
+                        <input type="text" name="phone" class="form-control">
                     </div>
                     <div class="mb-3">
                         <label class="form-label">备注</label>
-                        <textarea name="remark" class="form-control" rows="3">{{ resident.remark if resident else '' }}</textarea>
+                        <textarea name="remark" class="form-control" rows="3"></textarea>
                     </div>
+                    {% endif %}
                     <button type="submit" class="btn btn-primary">保存</button>
                     <a href="/residents" class="btn btn-secondary">取消</a>
                 </form>
@@ -75,21 +134,45 @@
 
 {% if not resident %}
 <script>
+function toggleSpecialMode() {
+    var isSpecial = document.getElementById('isSpecial').checked;
+    var segmentBlock = document.getElementById('segmentRoomBlock');
+    var specialBlock = document.getElementById('specialRoomBlock');
+    var buildingInput = document.getElementById('buildingInput');
+    var specialRoomInput = document.getElementById('specialRoomInput');
+
+    if (isSpecial) {
+        segmentBlock.style.display = 'none';
+        specialBlock.style.display = 'block';
+        // Disable segment inputs so they are not submitted and not required-validated.
+        buildingInput.disabled = true;
+        // Enable and require the free-text room input.
+        specialRoomInput.disabled = false;
+        specialRoomInput.required = true;
+    } else {
+        segmentBlock.style.display = 'block';
+        specialBlock.style.display = 'none';
+        buildingInput.disabled = false;
+        specialRoomInput.disabled = true;
+        specialRoomInput.required = false;
+    }
+}
+
 function previewRoomNumber() {
     var area = document.getElementById('areaSelect').value;
     var building = document.getElementById('buildingInput').value;
     var unit = document.getElementById('unitInput').value;
     var room = document.getElementById('roomInput').value;
-    
+
     var preview = document.getElementById('roomPreview');
-    
-    // 调用API获取预览结果
+
+    // Call API to get preview result
     if (building) {
         var url = '/residents/api/preview-room-number?area=' + encodeURIComponent(area)
                   + '&building=' + encodeURIComponent(building)
                   + '&unit=' + encodeURIComponent(unit)
                   + '&room=' + encodeURIComponent(room);
-        
+
         fetch(url)
             .then(response => response.json())
             .then(data => {
@@ -107,11 +190,19 @@ function previewRoomNumber() {
     }
 }
 
-// 实时预览
-document.getElementById('areaSelect').addEventListener('change', previewRoomNumber);
-document.getElementById('buildingInput').addEventListener('input', previewRoomNumber);
-document.getElementById('unitInput').addEventListener('input', previewRoomNumber);
-document.getElementById('roomInput').addEventListener('input', previewRoomNumber);
+// Realtime preview (only when not in special mode)
+document.getElementById('areaSelect').addEventListener('change', function() {
+    if (!document.getElementById('isSpecial').checked) previewRoomNumber();
+});
+document.getElementById('buildingInput').addEventListener('input', function() {
+    if (!document.getElementById('isSpecial').checked) previewRoomNumber();
+});
+document.getElementById('unitInput').addEventListener('input', function() {
+    if (!document.getElementById('isSpecial').checked) previewRoomNumber();
+});
+document.getElementById('roomInput').addEventListener('input', function() {
+    if (!document.getElementById('isSpecial').checked) previewRoomNumber();
+});
 </script>
 {% endif %}
 {% endblock %}

@@ -24,6 +24,11 @@ class Resident(Base):
     owner_name = Column(String(100), nullable=False)
     phone = Column(String(20))
     remark = Column(Text)
+    # Special room (shop) attributes: only super_admin can create/edit/delete them.
+    # Non-special residents always have is_special=False and status="有效".
+    is_special = Column(Boolean, default=False, nullable=False)
+    status = Column(String(10), default="有效", nullable=False)
+    description = Column(Text)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
     vehicles = relationship("Vehicle", back_populates="resident", order_by="Vehicle.sort_order")
