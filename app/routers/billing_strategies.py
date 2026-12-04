@@ -99,9 +99,15 @@ async def list_strategies(request: Request, user: dict = Depends(require_role("s
         "error": error,
     })
 
-def _list_redirect(success: str = "", error: str = "") -> RedirectResponse:
-    """Build a RedirectResponse back to the list page, carrying optional message."""
+def _list_redirect(success: str = "", error: str = "", show_inactive: bool = False) -> RedirectResponse:
+    """Build a RedirectResponse back to the list page.
+
+    Preserves the current `show_inactive` filter so the toggle state does not
+    reset when the user creates/edits/deletes a strategy.
+    """
     params = []
+    if show_inactive:
+        params.append("show_inactive=true")
     if success:
         params.append(f"success={quote(success)}")
     if error:
@@ -114,11 +120,13 @@ def _list_redirect(success: str = "", error: str = "") -> RedirectResponse:
 @router.get("/add")
 async def add_strategy_page(request: Request, user: dict = Depends(require_role("super_admin"))):
     today = date.today().isoformat()
+    show_inactive = request.query_params.get("show_inactive", "false") == "true"
     return templates.TemplateResponse("billing_strategies/form.html", {
         "request": request,
         "current_user": user,
         "today": today,
         "is_default": False,
+        "show_inactive": show_inactive,
     })
 
 @router.post("/add")
@@ -127,6 +135,7 @@ async def add_strategy(request: Request, user: dict = Depends(require_role("supe
     form_data = await request.form()
     name = (form_data.get("name") or "").strip()
     description = (form_data.get("description") or "").strip()
+    show_inactive = (form_data.get("show_inactive") or "") == "true"
     try:
         max_vehicles = int(form_data.get("max_vehicles") or 8)
     except ValueError:
@@ -183,7 +192,7 @@ async def add_strategy(request: Request, user: dict = Depends(require_role("supe
                   f"新建策略: max_vehicles={max_vehicles}, 档位{len(rows)}条", client_host)
 
     # PRG: redirect to list so refreshing the URL does not re-create the strategy.
-    return _list_redirect(success=f"策略「{name}」已创建")
+    return _list_redirect(success=f"策略「{name}」已创建", show_inactive=show_inactive)
 
 @router.get("/{strategy_id}/edit")
 async def edit_strategy_page(request: Request, strategy_id: int, user: dict = Depends(require_role("super_admin"))):
@@ -192,11 +201,13 @@ async def edit_strategy_page(request: Request, strategy_id: int, user: dict = De
     if not strategy:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="策略不存在")
     today = date.today().isoformat()
+    show_inactive = request.query_params.get("show_inactive", "false") == "true"
     return templates.TemplateResponse("billing_strategies/form.html", {
         "request": request, "current_user": user, "today": today,
         "strategy": strategy,
         "tiers": _strategy_tiers(db, strategy_id),
         "is_default": strategy.is_default,
+        "show_inactive": show_inactive,
     })
 
 @router.post("/{strategy_id}/edit")
@@ -209,6 +220,7 @@ async def edit_strategy(request: Request, strategy_id: int, user: dict = Depends
     form_data = await request.form()
     name = (form_data.get("name") or "").strip()
     description = (form_data.get("description") or "").strip()
+    show_inactive = (form_data.get("show_inactive") or "") == "true"
     try:
         max_vehicles = int(form_data.get("max_vehicles") or strategy.max_vehicles)
     except ValueError:
@@ -269,7 +281,7 @@ async def edit_strategy(request: Request, strategy_id: int, user: dict = Depends
                   f"由 v{strategy.version} 升级: max_vehicles={max_vehicles}, 档位{len(rows)}条", client_host)
 
     # PRG: redirect to list so refreshing the URL does not re-create the version.
-    return _list_redirect(success=f"策略「{name}」已生成 v{new_strategy.version}")
+    return _list_redirect(success=f"策略「{name}」已生成 v{new_strategy.version}", show_inactive=show_inactive)
 
 @router.get("/{strategy_id}/history")
 async def strategy_history(request: Request, strategy_id: int, user: dict = Depends(require_role("super_admin"))):
@@ -314,9 +326,13 @@ async def deactivate_strategy(request: Request, strategy_id: int, user: dict = D
     strategy = db.query(BillingStrategy).filter_by(id=strategy_id).first()
     if not strategy:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="策略不存在")
+
+    form_data = await request.form()
+    show_inactive = (form_data.get("show_inactive") or "") == "true"
+
     if strategy.is_default:
         # PRG: surface the error on the list page.
-        return _list_redirect(error="默认策略不可停用")
+        return _list_redirect(error="默认策略不可停用", show_inactive=show_inactive)
 
     strategy.is_active = False
     db.commit()
@@ -326,4 +342,43 @@ async def deactivate_strategy(request: Request, strategy_id: int, user: dict = D
                   f"策略 {strategy.name} v{strategy.version}", "停用策略（已绑定住户不受影响）", client_host)
 
     # PRG: redirect to list so refreshing the URL does not re-deactivate.
-    return _list_redirect(success="策略已停用")
+    return _list_redirect(success="策略已停用", show_inactive=show_inactive)
+
+@router.post("/{strategy_id}/delete")
+async def delete_strategy(request: Request, strategy_id: int, user: dict = Depends(require_role("super_admin"))):
+    """Hard-delete a deactivated strategy.
+
+    Safety guards:
+      - default strategy cannot be deleted;
+      - must already be deactivated (is_active=False);
+      - must not be bound to any resident (otherwise residents would lose
+        their explicit binding and silently fall back to default strategy).
+    Also removes all FeeTier rows linked to this strategy id.
+    """
+    db = request.state.db
+    strategy = db.query(BillingStrategy).filter_by(id=strategy_id).first()
+
+    form_data = await request.form()
+    show_inactive = (form_data.get("show_inactive") or "") == "true"
+
+    if not strategy:
+        return _list_redirect(error="策略不存在", show_inactive=show_inactive)
+    if strategy.is_default:
+        return _list_redirect(error="默认策略不可删除", show_inactive=show_inactive)
+    if strategy.is_active:
+        return _list_redirect(error="请先停用该策略再删除", show_inactive=show_inactive)
+
+    binding_count = _strategy_binding_count(db, strategy_id)
+    if binding_count > 0:
+        return _list_redirect(error=f"该策略仍被 {binding_count} 个住户绑定，请先解绑后再删除", show_inactive=show_inactive)
+
+    # Cascade delete linked fee tiers, then the strategy itself.
+    db.query(FeeTier).filter_by(strategy_id=strategy_id).delete()
+    db.delete(strategy)
+    db.commit()
+
+    client_host = request.client.host if request.client else "unknown"
+    log_operation(db, user["user_id"], "delete_billing_strategy",
+                  f"策略 {strategy.name} v{strategy.version}", "删除停用策略及其费用档位", client_host)
+
+    return _list_redirect(success=f"策略「{strategy.name} v{strategy.version}」已删除", show_inactive=show_inactive)

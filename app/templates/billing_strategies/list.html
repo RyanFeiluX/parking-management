@@ -65,7 +65,15 @@
                         {% if not row.strategy.is_default and row.strategy.is_active %}
                         <form method="post" action="/billing-strategies/{{ row.strategy.id }}/deactivate" class="d-inline"
                               onsubmit="return confirm('停用后该策略不再可绑定新住户，已绑定住户不受影响。确认停用？')">
+                            <input type="hidden" name="show_inactive" value="{{ 'true' if show_inactive else 'false' }}">
                             <button type="submit" class="btn btn-sm btn-outline-danger">停用</button>
+                        </form>
+                        {% endif %}
+                        {% if not row.strategy.is_default and not row.strategy.is_active %}
+                        <form method="post" action="/billing-strategies/{{ row.strategy.id }}/delete" class="d-inline"
+                              onsubmit="return confirm('删除后将无法恢复，且该策略的所有费用档位会一并删除。确认删除？')">
+                            <input type="hidden" name="show_inactive" value="{{ 'true' if show_inactive else 'false' }}">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">删除</button>
                         </form>
                         {% endif %}
                     </td>
