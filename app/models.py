@@ -6,6 +6,26 @@ from datetime import datetime, date
 from .constants import InvoiceStatus
 from .database import Base
 
+class BillingStrategy(Base):
+    """A billing strategy bundles a set of fee tiers and a per-resident vehicle cap.
+
+    A strategy is versioned: editing it produces a new row (version+1) that
+    copies the previous row's fee tiers, so historical versions remain
+    immutable snapshots. `is_default=True` marks the built-in default strategy
+    that every resident binds to unless super_admin assigns another one.
+    """
+    __tablename__ = "billing_strategies"
+    id = Column(Integer, primary_key=True)
+    name = Column(String(100), nullable=False)
+    version = Column(Integer, default=1, nullable=False)
+    is_default = Column(Boolean, default=False, nullable=False)
+    is_active = Column(Boolean, default=True, nullable=False)
+    max_vehicles = Column(Integer, nullable=False, default=8)
+    description = Column(Text)
+    parent_id = Column(Integer, ForeignKey("billing_strategies.id"), nullable=True)
+    created_by = Column(Integer, ForeignKey("users.id"), nullable=True)
+    created_at = Column(DateTime, default=datetime.now)
+
 class User(Base):
     __tablename__ = "users"
     id = Column(Integer, primary_key=True)
@@ -29,9 +49,13 @@ class Resident(Base):
     is_special = Column(Boolean, default=False, nullable=False)
     status = Column(String(10), default="有效", nullable=False)
     description = Column(Text)
+    # Billing strategy binding: NULL means "use default strategy" (legacy rows).
+    # Migrations backfill existing residents with the default strategy id.
+    strategy_id = Column(Integer, ForeignKey("billing_strategies.id"), nullable=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
     vehicles = relationship("Vehicle", back_populates="resident", order_by="Vehicle.sort_order")
+    strategy = relationship("BillingStrategy")
 
 class Vehicle(Base):
     __tablename__ = "vehicles"
@@ -60,6 +84,7 @@ class Vehicle(Base):
 class FeeTier(Base):
     __tablename__ = "fee_tiers"
     id = Column(Integer, primary_key=True)
+    strategy_id = Column(Integer, ForeignKey("billing_strategies.id"), nullable=True)
     seq_from = Column(Integer, nullable=False)
     seq_to = Column(Integer, nullable=False)
     monthly_fee = Column(Numeric(10, 2), nullable=False)
@@ -68,6 +93,7 @@ class FeeTier(Base):
     effective_date = Column(Date, nullable=False)
     expired_at = Column(DateTime, nullable=True)
     created_at = Column(DateTime, default=datetime.now)
+    strategy = relationship("BillingStrategy")
 
 class DiscountPolicy(Base):
     __tablename__ = "discount_policies"

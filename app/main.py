@@ -62,7 +62,7 @@ try:
         print("[初始化] 默认超级管理员已创建: admin / password123")
     _db.close()
 
-    from .routers import users, residents, vehicles, payments, fee_tiers, discounts, stats, logs, settings, api, invoices
+    from .routers import users, residents, vehicles, payments, fee_tiers, discounts, stats, logs, settings, api, invoices, billing_strategies
     app.include_router(users.router, prefix="/users", tags=["users"])
     app.include_router(residents.router, prefix="/residents", tags=["residents"])
     app.include_router(vehicles.router, prefix="/vehicles", tags=["vehicles"])
@@ -74,6 +74,7 @@ try:
     app.include_router(settings.router, prefix="/settings", tags=["settings"])
     app.include_router(api.router, prefix="/api", tags=["api"])
     app.include_router(invoices.router, prefix="/invoices", tags=["invoices"])
+    app.include_router(billing_strategies.router, prefix="/billing-strategies", tags=["billing_strategies"])
 except Exception:
     import traceback
     log_path = ensure_user_data_dir() / 'error.log'

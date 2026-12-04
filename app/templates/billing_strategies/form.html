@@ -1,0 +1,118 @@
+{% extends "base.html" %}
+
+{% block title %}{% if strategy %}编辑策略{% else %}新建策略{% endif %}{% endblock %}
+{% block header %}{% if strategy %}编辑「{{ strategy.name }}」（将生成 v{{ strategy.version + 1 }}）{% else %}新建计费策略{% endif %}{% endblock %}
+
+{% block content %}
+<div class="row">
+    <div class="col-md-10">
+        <div class="card">
+            <div class="card-body">
+                {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+                {% if strategy and strategy.is_default %}
+                <div class="alert alert-info">
+                    正在编辑内置默认策略。修改后将生成新版本，原版本归档至「版本历史」。
+                </div>
+                {% endif %}
+
+                <form method="post">
+                    <div class="row mb-3">
+                        <div class="col-md-6">
+                            <label class="form-label">策略名称</label>
+                            <input type="text" name="name" class="form-control"
+                                   value="{{ strategy.name if strategy else '' }}" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">每住户车辆上限</label>
+                            <input type="number" name="max_vehicles" class="form-control" min="1"
+                                   value="{{ strategy.max_vehicles if strategy else 8 }}" required>
+                        </div>
+                        <div class="col-md-3">
+                            <label class="form-label">状态</label>
+                            <input type="text" class="form-control"
+                                   value="{{ '默认策略（不可删除）' if strategy and strategy.is_default else ('当前生效' if strategy and strategy.is_active else ('已停用' if strategy else '新建')) }}"
+                                   disabled>
+                        </div>
+                    </div>
+                    <div class="mb-3">
+                        <label class="form-label">备注（合同说明等）</label>
+                        <textarea name="description" class="form-control" rows="2">{{ strategy.description if strategy else '' }}</textarea>
+                    </div>
+
+                    <hr>
+                    <h6>费用档位（按车辆编号分段）</h6>
+                    <p class="small text-muted">每行表示一个车辆编号区间的月/季/年费。留空季费/年费则按 月费×3 / 月费×12 自动计算。</p>
+
+                    <table class="table table-sm" id="tierTable">
+                        <thead>
+                            <tr>
+                                <th style="width:15%">起始编号</th>
+                                <th style="width:15%">截止编号</th>
+                                <th style="width:20%">月费（元）</th>
+                                <th style="width:20%">季费（元）</th>
+                                <th style="width:20%">年费（元）</th>
+                                <th style="width:10%"></th>
+                            </tr>
+                        </thead>
+                        <tbody>
+                        {% if tiers %}
+                            {% for t in tiers %}
+                            <tr>
+                                <td><input type="number" name="tier_seq_from[]" class="form-control form-control-sm" value="{{ t.seq_from }}" required></td>
+                                <td><input type="number" name="tier_seq_to[]" class="form-control form-control-sm" value="{{ t.seq_to }}" required></td>
+                                <td><input type="number" step="0.01" name="tier_monthly[]" class="form-control form-control-sm" value="{{ t.monthly_fee }}" required></td>
+                                <td><input type="number" step="0.01" name="tier_quarterly[]" class="form-control form-control-sm" value="{{ t.quarterly_fee or '' }}"></td>
+                                <td><input type="number" step="0.01" name="tier_yearly[]" class="form-control form-control-sm" value="{{ t.yearly_fee or '' }}"></td>
+                                <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">删除</button></td>
+                            </tr>
+                            {% endfor %}
+                        {% else %}
+                            <tr>
+                                <td><input type="number" name="tier_seq_from[]" class="form-control form-control-sm" value="1" required></td>
+                                <td><input type="number" name="tier_seq_to[]" class="form-control form-control-sm" value="2" required></td>
+                                <td><input type="number" step="0.01" name="tier_monthly[]" class="form-control form-control-sm" required></td>
+                                <td><input type="number" step="0.01" name="tier_quarterly[]" class="form-control form-control-sm"></td>
+                                <td><input type="number" step="0.01" name="tier_yearly[]" class="form-control form-control-sm"></td>
+                                <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">删除</button></td>
+                            </tr>
+                        {% endif %}
+                        </tbody>
+                    </table>
+                    <button type="button" class="btn btn-sm btn-outline-secondary mb-3" onclick="addRow()">+ 添加档位行</button>
+
+                    <div>
+                        <button type="submit" class="btn btn-primary">{{ '保存并生成新版本' if strategy else '创建策略' }}</button>
+                        <a href="/billing-strategies" class="btn btn-secondary">取消</a>
+                    </div>
+                </form>
+            </div>
+        </div>
+    </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+function addRow() {
+    const tbody = document.querySelector('#tierTable tbody');
+    const tr = document.createElement('tr');
+    tr.innerHTML = `
+        <td><input type="number" name="tier_seq_from[]" class="form-control form-control-sm" required></td>
+        <td><input type="number" name="tier_seq_to[]" class="form-control form-control-sm" required></td>
+        <td><input type="number" step="0.01" name="tier_monthly[]" class="form-control form-control-sm" required></td>
+        <td><input type="number" step="0.01" name="tier_quarterly[]" class="form-control form-control-sm"></td>
+        <td><input type="number" step="0.01" name="tier_yearly[]" class="form-control form-control-sm"></td>
+        <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">删除</button></td>
+    `;
+    tbody.appendChild(tr);
+}
+function removeRow(btn) {
+    const tbody = document.querySelector('#tierTable tbody');
+    if (tbody.children.length <= 1) {
+        alert('至少需要一行档位');
+        return;
+    }
+    btn.closest('tr').remove();
+}
+</script>
+{% endblock %}

@@ -2,7 +2,7 @@ from fastapi import APIRouter, Request, Depends
 from sqlalchemy.orm import Session
 from datetime import datetime, date
 
-from ..models import FeeTier, OperationLog
+from ..models import FeeTier, OperationLog, BillingStrategy
 from ..deps import require_role
 from ..jinja import templates
 
@@ -21,16 +21,26 @@ def log_operation(db: Session, user_id: int, action_type: str, target: str, deta
     db.add(log)
     db.commit()
 
+def _default_strategy_id(db: Session) -> int:
+    """Resolve the built-in default strategy id (fallback: any row with id=1)."""
+    s = db.query(BillingStrategy).filter_by(is_default=True).first()
+    return s.id if s else None
+
 @router.get("/")
 async def list_fee_tiers(request: Request, user: dict = Depends(require_role("admin", "super_admin"))):
     db = request.state.db
     show_history = request.query_params.get("show_history", "false") == "true"
-    
+    default_id = _default_strategy_id(db)
+
+    base_q = db.query(FeeTier)
+    if default_id is not None:
+        base_q = base_q.filter(FeeTier.strategy_id == default_id)
+
     if show_history:
-        tiers = db.query(FeeTier).order_by(FeeTier.seq_from, FeeTier.effective_date.desc()).all()
+        tiers = base_q.order_by(FeeTier.seq_from, FeeTier.effective_date.desc()).all()
     else:
-        tiers = db.query(FeeTier).filter_by(expired_at=None).order_by(FeeTier.seq_from).all()
-    
+        tiers = base_q.filter_by(expired_at=None).order_by(FeeTier.seq_from).all()
+
     return templates.TemplateResponse("fee_tiers/list.html", {
         "request": request,
         "current_user": user,
@@ -56,7 +66,7 @@ async def add_fee_tier(request: Request, user: dict = Depends(require_role("admi
     quarterly_fee = float(form_data.get("quarterly_fee")) if form_data.get("quarterly_fee") else None
     yearly_fee = float(form_data.get("yearly_fee")) if form_data.get("yearly_fee") else None
     effective_date = date.fromisoformat(form_data.get("effective_date"))
-    
+
     today = date.today()
     if effective_date < today:
         return templates.TemplateResponse("fee_tiers/form.html", {
@@ -65,15 +75,19 @@ async def add_fee_tier(request: Request, user: dict = Depends(require_role("admi
             "today": today.isoformat(),
             "error": "生效日期不能早于今天"
         })
-    
+
     db = request.state.db
-    
-    existing = db.query(FeeTier).filter(
+    default_id = _default_strategy_id(db)
+
+    overlap_q = db.query(FeeTier).filter(
         FeeTier.seq_from <= seq_to,
         FeeTier.seq_to >= seq_from,
         FeeTier.expired_at.is_(None)
-    ).first()
-    
+    )
+    if default_id is not None:
+        overlap_q = overlap_q.filter(FeeTier.strategy_id == default_id)
+    existing = overlap_q.first()
+
     if existing:
         return templates.TemplateResponse("fee_tiers/form.html", {
             "request": request,
@@ -81,8 +95,9 @@ async def add_fee_tier(request: Request, user: dict = Depends(require_role("admi
             "today": today.isoformat(),
             "error": f"序号范围 {seq_from}~{seq_to} 与现有档位重叠"
         })
-    
+
     tier = FeeTier(
+        strategy_id=default_id,
         seq_from=seq_from,
         seq_to=seq_to,
         monthly_fee=monthly_fee,
@@ -92,14 +107,18 @@ async def add_fee_tier(request: Request, user: dict = Depends(require_role("admi
     )
     db.add(tier)
     db.commit()
-    
+
     client_host = request.client.host if request.client else "unknown"
     log_operation(db, user["user_id"], "update_fee_tier", f"档位 {seq_from}-{seq_to}", f"新增档位: 月费{monthly_fee}元，生效{effective_date}", client_host)
-    
+
+    active_q = db.query(FeeTier).filter_by(expired_at=None)
+    if default_id is not None:
+        active_q = active_q.filter(FeeTier.strategy_id == default_id)
+    tiers = active_q.order_by(FeeTier.seq_from).all()
     return templates.TemplateResponse("fee_tiers/list.html", {
         "request": request,
         "current_user": user,
-        "tiers": db.query(FeeTier).filter_by(expired_at=None).order_by(FeeTier.seq_from).all(),
+        "tiers": tiers,
         "success": "档位规则添加成功"
     })
 
@@ -107,15 +126,20 @@ async def add_fee_tier(request: Request, user: dict = Depends(require_role("admi
 async def edit_fee_tier_page(request: Request, tier_id: int, user: dict = Depends(require_role("admin", "super_admin"))):
     db = request.state.db
     tier = db.query(FeeTier).filter_by(id=tier_id).first()
-    
+    default_id = _default_strategy_id(db)
+
     if not tier:
+        active_q = db.query(FeeTier).filter_by(expired_at=None)
+        if default_id is not None:
+            active_q = active_q.filter(FeeTier.strategy_id == default_id)
+        tiers = active_q.order_by(FeeTier.seq_from).all()
         return templates.TemplateResponse("fee_tiers/list.html", {
             "request": request,
             "current_user": user,
-            "tiers": db.query(FeeTier).filter_by(expired_at=None).order_by(FeeTier.seq_from).all(),
+            "tiers": tiers,
             "error": "档位不存在"
         })
-    
+
     today = date.today()
     return templates.TemplateResponse("fee_tiers/form.html", {
         "request": request,
@@ -133,7 +157,7 @@ async def edit_fee_tier(request: Request, tier_id: int, user: dict = Depends(req
     quarterly_fee = float(form_data.get("quarterly_fee")) if form_data.get("quarterly_fee") else None
     yearly_fee = float(form_data.get("yearly_fee")) if form_data.get("yearly_fee") else None
     effective_date = date.fromisoformat(form_data.get("effective_date"))
-    
+
     today = date.today()
     if effective_date < today:
         return templates.TemplateResponse("fee_tiers/form.html", {
@@ -142,21 +166,27 @@ async def edit_fee_tier(request: Request, tier_id: int, user: dict = Depends(req
             "today": today.isoformat(),
             "error": "生效日期不能早于今天"
         })
-    
+
     db = request.state.db
     old_tier = db.query(FeeTier).filter_by(id=tier_id).first()
-    
+    default_id = _default_strategy_id(db)
+
     if not old_tier:
+        active_q = db.query(FeeTier).filter_by(expired_at=None)
+        if default_id is not None:
+            active_q = active_q.filter(FeeTier.strategy_id == default_id)
+        tiers = active_q.order_by(FeeTier.seq_from).all()
         return templates.TemplateResponse("fee_tiers/list.html", {
             "request": request,
             "current_user": user,
-            "tiers": db.query(FeeTier).filter_by(expired_at=None).order_by(FeeTier.seq_from).all(),
+            "tiers": tiers,
             "error": "档位不存在"
         })
-    
+
     old_tier.expired_at = datetime.now()
-    
+
     new_tier = FeeTier(
+        strategy_id=old_tier.strategy_id or default_id,
         seq_from=seq_from,
         seq_to=seq_to,
         monthly_fee=monthly_fee,
@@ -166,13 +196,17 @@ async def edit_fee_tier(request: Request, tier_id: int, user: dict = Depends(req
     )
     db.add(new_tier)
     db.commit()
-    
+
     client_host = request.client.host if request.client else "unknown"
     log_operation(db, user["user_id"], "update_fee_tier", f"档位 {seq_from}-{seq_to}", f"更新档位: {old_tier.monthly_fee}元 → {monthly_fee}元，生效{effective_date}", client_host)
-    
+
+    active_q = db.query(FeeTier).filter_by(expired_at=None)
+    if default_id is not None:
+        active_q = active_q.filter(FeeTier.strategy_id == default_id)
+    tiers = active_q.order_by(FeeTier.seq_from).all()
     return templates.TemplateResponse("fee_tiers/list.html", {
         "request": request,
         "current_user": user,
-        "tiers": db.query(FeeTier).filter_by(expired_at=None).order_by(FeeTier.seq_from).all(),
+        "tiers": tiers,
         "success": "档位规则已更新（创建新版本）"
     })

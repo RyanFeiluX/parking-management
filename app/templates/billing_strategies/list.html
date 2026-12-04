@@ -1,0 +1,71 @@
+{% extends "base.html" %}
+
+{% block title %}计费策略{% endblock %}
+{% block header %}📐 计费策略管理{% endblock %}
+
+{% block content %}
+<div class="mb-3">
+    <a href="/billing-strategies/add" class="btn btn-primary">+ 新建特殊策略</a>
+    <span class="text-muted ms-2">默认策略为系统内置，所有住户默认绑定；特殊策略由超级管理员绑定给指定住户。</span>
+</div>
+
+{% if success %}<div class="alert alert-success">{{ success }}</div>{% endif %}
+{% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
+
+<div class="card">
+    <div class="card-body">
+        <table class="table table-hover align-middle">
+            <thead>
+                <tr>
+                    <th>名称</th>
+                    <th>版本</th>
+                    <th>车辆上限</th>
+                    <th>费用档位</th>
+                    <th>绑定住户数</th>
+                    <th>状态</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in rows %}
+                <tr>
+                    <td>
+                        <strong>{{ row.strategy.name }}</strong>
+                        {% if row.strategy.is_default %}<span class="badge bg-primary">默认</span>{% endif %}
+                        {% if not row.strategy.is_active %}<span class="badge bg-secondary">已停用</span>{% endif %}
+                        {% if row.strategy.description %}<div class="small text-muted">{{ row.strategy.description }}</div>{% endif %}
+                    </td>
+                    <td>v{{ row.strategy.version }}</td>
+                    <td>{{ row.strategy.max_vehicles }} 辆</td>
+                    <td>
+                        {% for t in row.tiers %}
+                            <div class="small">第{{ t.seq_from }}~{{ t.seq_to }}辆: {{ t.monthly_fee }}元/月</div>
+                        {% else %}
+                            <span class="text-muted small">无档位</span>
+                        {% endfor %}
+                    </td>
+                    <td>{{ row.binding_count }}</td>
+                    <td>
+                        {% if row.strategy.is_active %}
+                            <span class="badge bg-success">生效</span>
+                        {% else %}
+                            <span class="badge bg-secondary">停用</span>
+                        {% endif %}
+                    </td>
+                    <td>
+                        <a href="/billing-strategies/{{ row.strategy.id }}/edit" class="btn btn-sm btn-outline-primary">编辑（生成新版本）</a>
+                        <a href="/billing-strategies/{{ row.strategy.id }}/history" class="btn btn-sm btn-outline-secondary">版本历史</a>
+                        {% if not row.strategy.is_default and row.strategy.is_active %}
+                        <form method="post" action="/billing-strategies/{{ row.strategy.id }}/deactivate" class="d-inline"
+                              onsubmit="return confirm('停用后该策略不再可绑定新住户，已绑定住户不受影响。确认停用？')">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">停用</button>
+                        </form>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

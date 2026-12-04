@@ -1,0 +1,65 @@
+{% extends "base.html" %}
+
+{% block title %}版本历史{% endblock %}
+{% block header %}📜 版本历史{% endblock %}
+
+{% block content %}
+<a href="/billing-strategies" class="btn btn-secondary mb-3">← 返回策略列表</a>
+
+{% if not versions %}
+<div class="alert alert-info">无版本记录</div>
+{% else %}
+<div class="timeline">
+    {% for v in versions %}
+    <div class="card mb-3">
+        <div class="card-body">
+            <div class="d-flex justify-content-between align-items-center">
+                <div>
+                    <h5 class="mb-1">
+                        {{ v.strategy.name }}
+                        <span class="badge bg-info">v{{ v.strategy.version }}</span>
+                        {% if v.strategy.is_default %}<span class="badge bg-primary">默认</span>{% endif %}
+                        {% if v.strategy.is_active %}<span class="badge bg-success">当前生效</span>{% else %}<span class="badge bg-secondary">已归档</span>{% endif %}
+                    </h5>
+                    <div class="small text-muted">
+                        创建于 {{ v.strategy.created_at.strftime('%Y-%m-%d %H:%M') if v.strategy.created_at else '—' }} ·
+                        车辆上限 {{ v.strategy.max_vehicles }} 辆 ·
+                        绑定住户 {{ v.binding_count }} 户
+                    </div>
+                    {% if v.strategy.description %}<div class="small text-muted mt-1">{{ v.strategy.description }}</div>{% endif %}
+                </div>
+                <div>
+                    {% if v.strategy.is_active %}
+                        <a href="/billing-strategies/{{ v.strategy.id }}/edit" class="btn btn-sm btn-outline-primary">以此为基础编辑</a>
+                    {% endif %}
+                </div>
+            </div>
+            <hr>
+            <table class="table table-sm mb-0">
+                <thead>
+                    <tr>
+                        <th>车辆编号区间</th>
+                        <th>月费</th>
+                        <th>季费</th>
+                        <th>年费</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for t in v.tiers %}
+                    <tr>
+                        <td>第{{ t.seq_from }}~{{ t.seq_to }}辆</td>
+                        <td>{{ t.monthly_fee }} 元/月</td>
+                        <td>{{ t.quarterly_fee if t.quarterly_fee else '自动(月×3)' }} 元/季</td>
+                        <td>{{ t.yearly_fee if t.yearly_fee else '自动(月×12)' }} 元/年</td>
+                    </tr>
+                    {% else %}
+                    <tr><td colspan="4" class="text-muted small">无档位</td></tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    </div>
+    {% endfor %}
+</div>
+{% endif %}
+{% endblock %}

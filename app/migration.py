@@ -3,7 +3,7 @@ from sqlalchemy import text
 from .models import SystemSetting
 from .database import SessionLocal
 
-SCHEMA_VERSION = 11
+SCHEMA_VERSION = 12
 
 def run_v3(engine):
     """新增收据日期和收据编号字段"""
@@ -104,6 +104,64 @@ def run_v11(engine):
             conn.execute(text("ALTER TABLE residents ADD COLUMN description TEXT"))
         conn.commit()
 
+def run_v12(engine):
+    """Billing strategy management: create billing_strategies table, backfill existing
+    fee_tiers / residents rows to the built-in default strategy."""
+    from .models import BillingStrategy
+    from .database import SessionLocal
+
+    with engine.connect() as conn:
+        # 1. Create billing_strategies table if missing.
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS billing_strategies (
+                id INTEGER PRIMARY KEY,
+                name VARCHAR(100) NOT NULL,
+                version INTEGER NOT NULL DEFAULT 1,
+                is_default BOOLEAN NOT NULL DEFAULT 0,
+                is_active BOOLEAN NOT NULL DEFAULT 1,
+                max_vehicles INTEGER NOT NULL DEFAULT 8,
+                description TEXT,
+                parent_id INTEGER,
+                created_by INTEGER,
+                created_at DATETIME
+            )
+        """))
+        conn.commit()
+
+    # 2. Ensure one default strategy row exists.
+    db = SessionLocal()
+    try:
+        default = db.query(BillingStrategy).filter_by(is_default=True).first()
+        if not default:
+            default = BillingStrategy(
+                name="小区默认策略",
+                version=1,
+                is_default=True,
+                is_active=True,
+                max_vehicles=8,
+                description="系统内置默认计费策略，不可删除",
+            )
+            db.add(default)
+            db.commit()
+            db.refresh(default)
+        default_id = default.id
+    finally:
+        db.close()
+
+    with engine.connect() as conn:
+        # 3. Add strategy_id columns if missing.
+        for table in ("fee_tiers", "residents"):
+            cursor = conn.execute(text(f"PRAGMA table_info({table})"))
+            cols = {row[1] for row in cursor.fetchall()}
+            if "strategy_id" not in cols:
+                conn.execute(text(f"ALTER TABLE {table} ADD COLUMN strategy_id INTEGER"))
+                conn.commit()
+
+        # 4. Backfill NULL strategy_id with the default strategy id.
+        conn.execute(text(f"UPDATE fee_tiers SET strategy_id = {default_id} WHERE strategy_id IS NULL"))
+        conn.execute(text(f"UPDATE residents SET strategy_id = {default_id} WHERE strategy_id IS NULL"))
+        conn.commit()
+
 MIGRATIONS = {
     3: ("新增 receipt_date 和 receipt_number 字段", run_v3),
     4: ("将 paid_at 重命名为 paid_on", run_v4),
@@ -114,6 +172,7 @@ MIGRATIONS = {
     9: ("车辆表新增 remark 备注字段", run_v9),
     10: ("车辆表新增替换字段", run_v10),
     11: ("住户表新增特殊户号字段", run_v11),
+    12: ("计费策略管理（billing_strategies 表 + 回填 strategy_id）", run_v12),
 }
 
 def get_current_version(db):

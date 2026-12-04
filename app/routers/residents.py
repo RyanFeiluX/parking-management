@@ -3,9 +3,9 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from datetime import datetime
 
-from ..models import Resident, Vehicle, PaymentRecord, Invoice, OperationLog
+from ..models import Resident, Vehicle, PaymentRecord, Invoice, OperationLog, BillingStrategy
 from ..deps import require_role, require_login
-from ..utils import generate_room_number, get_area_options
+from ..utils import generate_room_number, get_area_options, resolve_resident_strategy_id
 from ..jinja import templates
 
 router = APIRouter()
@@ -81,6 +81,16 @@ def build_resident_detail_context(resident, db, request, user, extra=None):
             max_sort_order = item["vehicle"].sort_order
     next_sort_order = max_sort_order + 1
 
+    # Resolve billing strategy binding (for super_admin-only UI on detail page).
+    effective_strategy_id = resolve_resident_strategy_id(resident, db)
+    resident_strategy = None
+    if resident.strategy_id:
+        resident_strategy = db.query(BillingStrategy).filter_by(id=resident.strategy_id).first()
+    effective_strategy = db.query(BillingStrategy).filter_by(id=effective_strategy_id).first() if effective_strategy_id else None
+    available_strategies = db.query(BillingStrategy).filter_by(is_active=True).order_by(
+        BillingStrategy.is_default.desc(), BillingStrategy.id.asc()
+    ).all()
+
     context = {
         "request": request,
         "current_user": user,
@@ -88,6 +98,9 @@ def build_resident_detail_context(resident, db, request, user, extra=None):
         "vehicles": vehicles_with_status,
         "max_sort_order": max_sort_order,
         "next_sort_order": next_sort_order,
+        "resident_strategy": resident_strategy,
+        "effective_strategy": effective_strategy,
+        "available_strategies": available_strategies,
     }
     if extra:
         context.update(extra)
@@ -306,6 +319,53 @@ async def edit_resident(request: Request, resident_id: int, user: dict = Depends
     
     resident_data = build_resident_list_context(db)
     return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "success": "住户信息已更新"})
+
+@router.post("/{resident_id}/bind-strategy")
+async def bind_resident_strategy(request: Request, resident_id: int, user: dict = Depends(require_role("super_admin"))):
+    """Bind (or switch) the billing strategy for a resident.
+
+    Only super_admin can perform this operation. Deactivated strategies are
+    rejected. Residents that unbind back to the default strategy can be
+    achieved by selecting the is_default row.
+    """
+    form_data = await request.form()
+    strategy_id = form_data.get("strategy_id")
+
+    db = request.state.db
+    resident = db.query(Resident).filter_by(id=resident_id).first()
+    if not resident:
+        resident_data = build_resident_list_context(db)
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "error": "住户不存在"})
+
+    if not strategy_id:
+        return templates.TemplateResponse("residents/detail.html",
+            build_resident_detail_context(resident, db, request, user, extra={"error": "请选择计费策略"}))
+
+    try:
+        strategy_id_int = int(strategy_id)
+    except (ValueError, TypeError):
+        return templates.TemplateResponse("residents/detail.html",
+            build_resident_detail_context(resident, db, request, user, extra={"error": "无效的策略编号"}))
+
+    strategy = db.query(BillingStrategy).filter_by(id=strategy_id_int).first()
+    if not strategy:
+        return templates.TemplateResponse("residents/detail.html",
+            build_resident_detail_context(resident, db, request, user, extra={"error": "策略不存在"}))
+    if not strategy.is_active:
+        return templates.TemplateResponse("residents/detail.html",
+            build_resident_detail_context(resident, db, request, user, extra={"error": f"策略「{strategy.name}」已停用，不可绑定"}))
+
+    old_name = resident.strategy.name if resident.strategy else "默认策略"
+    resident.strategy_id = strategy_id_int
+    db.commit()
+
+    client_host = request.client.host if request.client else "unknown"
+    log_operation(db, user["user_id"], "bind_billing_strategy",
+                  f"住户 {resident.room_number}",
+                  f"计费策略: {old_name} → {strategy.name} v{strategy.version}", client_host)
+
+    return templates.TemplateResponse("residents/detail.html",
+        build_resident_detail_context(resident, db, request, user, extra={"success": f"已绑定策略「{strategy.name} v{strategy.version}」"}))
 
 @router.post("/{resident_id}/delete")
 async def delete_resident(request: Request, resident_id: int, user: dict = Depends(require_role("admin", "super_admin"))):

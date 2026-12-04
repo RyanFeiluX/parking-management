@@ -12,6 +12,12 @@
         {% if error %}
         <div class="alert alert-danger">{{ error }}</div>
         {% endif %}
+        {% if current_user.role == 'super_admin' %}
+        <div class="alert alert-info small">
+            当前页面仅编辑「默认计费策略」的费用档位。如需为商铺/特殊住户创建独立策略（含车辆上限），请到
+            <a href="/billing-strategies" class="alert-link">📐 计费策略</a> 管理。
+        </div>
+        {% endif %}
         <div class="card">
             <div class="card-header d-flex justify-content-between">
                 <span>收费档位</span>

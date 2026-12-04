@@ -95,6 +95,11 @@
                             <a class="nav-link {% if '/discounts' in request.url.path %}active{% endif %}" href="/discounts">🏷️ 优惠策略</a>
                         </li>
                         {% endif %}
+                        {% if current_user.role == 'super_admin' %}
+                        <li class="nav-item">
+                            <a class="nav-link {% if '/billing-strategies' in request.url.path %}active{% endif %}" href="/billing-strategies">📐 计费策略</a>
+                        </li>
+                        {% endif %}
                         <li class="nav-item">
                             <a class="nav-link {% if '/stats' in request.url.path %}active{% endif %}" href="/stats">📊 统计报表</a>
                         </li>

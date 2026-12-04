@@ -4,11 +4,39 @@ from sqlalchemy.orm import Session
 from sqlalchemy import exists
 import json
 
-from .models import FeeTier, DiscountPolicy, SystemSetting, PaymentRecord, VehiclePause
+from .models import FeeTier, DiscountPolicy, SystemSetting, PaymentRecord, VehiclePause, BillingStrategy
 
 def get_system_setting(db: Session, key: str, default: str = "") -> str:
     setting = db.query(SystemSetting).filter_by(key=key).first()
     return setting.value if setting else default
+
+def get_default_strategy(db: Session) -> BillingStrategy:
+    """Return the built-in default billing strategy (is_default=True)."""
+    return db.query(BillingStrategy).filter_by(is_default=True, is_active=True).first()
+
+def get_default_strategy_id(db: Session) -> int:
+    s = get_default_strategy(db)
+    return s.id if s else None
+
+def resolve_resident_strategy_id(resident, db: Session) -> int:
+    """Resolve the effective strategy id for a resident.
+
+    Falls back to the default strategy when the resident has no explicit
+    binding (legacy rows) or the bound strategy has been deactivated.
+    """
+    if resident is not None and resident.strategy_id:
+        bound = db.query(BillingStrategy).filter_by(id=resident.strategy_id).first()
+        if bound and bound.is_active:
+            return bound.id
+    return get_default_strategy_id(db)
+
+def get_resident_max_vehicles(resident, db: Session) -> int:
+    """Return the per-resident vehicle cap from the resident's bound strategy."""
+    sid = resolve_resident_strategy_id(resident, db)
+    if sid is None:
+        return 8
+    s = db.query(BillingStrategy).filter_by(id=sid).first()
+    return s.max_vehicles if s and s.max_vehicles else 8
 
 def build_contract_remark(vehicle) -> str:
     """Build the default payment remark for a contract vehicle."""
@@ -122,17 +150,38 @@ def get_vehicle_payment_status(vehicle, db):
 
 def get_applicable_fee_tier(vehicle, db):
     sort_order = vehicle.sort_order
-    
+
     today = date.today()
     period_start_date = today
-    
-    tier = db.query(FeeTier).filter(
+
+    # Resolve the effective strategy (resident binding or default).
+    resident = vehicle.resident if vehicle else None
+    strategy_id = resolve_resident_strategy_id(resident, db)
+
+    query = db.query(FeeTier).filter(
         FeeTier.seq_from <= sort_order,
         FeeTier.seq_to >= sort_order,
         FeeTier.effective_date <= period_start_date,
         (FeeTier.expired_at.is_(None) | (FeeTier.expired_at > datetime.now()))
-    ).order_by(FeeTier.effective_date.desc()).first()
-    
+    )
+    if strategy_id is not None:
+        query = query.filter(FeeTier.strategy_id == strategy_id)
+
+    tier = query.order_by(FeeTier.effective_date.desc()).first()
+
+    # Fallback: if the strategy has no matching tier, try the default strategy
+    # so existing residents on custom strategies still bill sensibly.
+    if tier is None and strategy_id is not None:
+        default_id = get_default_strategy_id(db)
+        if default_id is not None and default_id != strategy_id:
+            tier = db.query(FeeTier).filter(
+                FeeTier.strategy_id == default_id,
+                FeeTier.seq_from <= sort_order,
+                FeeTier.seq_to >= sort_order,
+                FeeTier.effective_date <= period_start_date,
+                (FeeTier.expired_at.is_(None) | (FeeTier.expired_at > datetime.now()))
+            ).order_by(FeeTier.effective_date.desc()).first()
+
     return tier
 
 def get_applicable_discount(vehicle, db):

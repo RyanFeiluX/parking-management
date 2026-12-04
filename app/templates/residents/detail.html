@@ -55,12 +55,56 @@
             </div>
         </div>
 
+        {% if current_user.role == 'super_admin' %}
+        <div class="card mb-4">
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>📐 计费策略绑定</span>
+            </div>
+            <div class="card-body">
+                <div class="mb-3">
+                    <span class="small text-muted">当前生效策略：</span>
+                    {% if effective_strategy %}
+                        <strong>{{ effective_strategy.name }}</strong>
+                        <span class="badge bg-info">v{{ effective_strategy.version }}</span>
+                        <span class="small text-muted">车辆上限 {{ effective_strategy.max_vehicles }} 辆</span>
+                        {% if effective_strategy.is_default %}<span class="badge bg-primary">默认</span>{% endif %}
+                    {% else %}
+                        <span class="text-muted">未绑定（走默认策略）</span>
+                    {% endif %}
+                    {% if resident_strategy and resident_strategy.id != effective_strategy.id %}
+                        <div class="small text-warning">
+                            已绑定策略「{{ resident_strategy.name }} v{{ resident_strategy.version }}」已停用，当前回退至默认策略。
+                        </div>
+                    {% endif %}
+                </div>
+                <form method="post" action="/residents/{{ resident.id }}/bind-strategy" class="row g-2 align-items-center">
+                    <div class="col-auto">
+                        <select name="strategy_id" class="form-select form-select-sm">
+                            {% for s in available_strategies %}
+                            <option value="{{ s.id }}"
+                                {% if resident_strategy and resident_strategy.id == s.id %}selected{% endif %}>
+                                {{ s.name }} v{{ s.version }}（上限 {{ s.max_vehicles }} 辆）{% if s.is_default %} · 默认{% endif %}
+                            </option>
+                            {% endfor %}
+                        </select>
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-sm btn-primary">绑定/换绑</button>
+                    </div>
+                </form>
+                <div class="small text-muted mt-2">
+                    绑定操作仅限超级管理员。已绑定策略修改会通过版本管理自动归档旧版本。
+                </div>
+            </div>
+        </div>
+        {% endif %}
+
         <div class="card">
             <div class="card-header d-flex justify-content-between align-items-center">
-                <span>车辆列表 ({{ vehicles|length }}/8)</span>
+                <span>车辆列表 ({{ vehicles|length }}/{{ effective_strategy.max_vehicles if effective_strategy else 8 }})</span>
                 {% if resident.is_special %}
                     {% if current_user.role == 'super_admin' %}
-                        {% if vehicles|length < 8 %}
+                        {% if vehicles|length < (effective_strategy.max_vehicles if effective_strategy else 8) %}
                         <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addVehicleModal">+ 添加车辆</button>
                         {% else %}
                         <span class="text-muted small">已达上限</span>
@@ -68,7 +112,7 @@
                     {% endif %}
                 {% else %}
                     {% if current_user.role in ['admin', 'super_admin'] %}
-                        {% if vehicles|length < 8 %}
+                        {% if vehicles|length < (effective_strategy.max_vehicles if effective_strategy else 8) %}
                         <button class="btn btn-sm btn-primary" data-bs-toggle="modal" data-bs-target="#addVehicleModal">+ 添加车辆</button>
                         {% else %}
                         <span class="text-muted small">已达上限</span>
@@ -262,7 +306,7 @@
                     
                     <div class="mb-3">
                         <label class="form-label">车辆编号</label>
-                        <input type="number" name="sort_order" class="form-control" min="1" max="8" value="{{ next_sort_order }}">
+                        <input type="number" name="sort_order" class="form-control" min="1" max="{{ effective_strategy.max_vehicles if effective_strategy else 8 }}" value="{{ next_sort_order }}">
                         <small class="text-muted">默认为第 {{ next_sort_order }} 辆车（基于已有编号最大值+1），可手动修改</small>
                     </div>
                     

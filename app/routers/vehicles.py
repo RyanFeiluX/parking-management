@@ -5,7 +5,7 @@ from datetime import datetime, date
 
 from ..models import Vehicle, Resident, VehiclePause, Invoice, PaymentRecord, OperationLog
 from ..deps import require_role, require_login
-from ..utils import validate_plate_number
+from ..utils import validate_plate_number, get_resident_max_vehicles
 from ..jinja import templates
 from .residents import build_resident_detail_context
 
@@ -52,11 +52,12 @@ async def add_vehicle(request: Request, resident_id: int, user: dict = Depends(r
     if not resident:
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": db.query(Resident).all(), "error": "住户不存在"})
     
-    # 检查车辆数量限制（最多8辆）
+    # Vehicle count limit comes from the resident's bound billing strategy.
+    max_vehicles = get_resident_max_vehicles(resident, db)
     current_count = db.query(Vehicle).filter_by(resident_id=resident_id).count()
-    if current_count >= 8:
+    if current_count >= max_vehicles:
         return templates.TemplateResponse("residents/detail.html",
-            build_resident_detail_context(resident, db, request, user, extra={"error": "最多只能添加8辆车"}))
+            build_resident_detail_context(resident, db, request, user, extra={"error": f"最多只能添加{max_vehicles}辆车（当前策略上限）"}))
     
     existing = db.query(Vehicle).filter_by(plate_number=plate_number).first()
     if existing:
@@ -97,8 +98,8 @@ async def add_vehicle(request: Request, resident_id: int, user: dict = Depends(r
     else:
         sort_order = max_sort_order + 1
 
-    # Clamp to valid 1..8 range (business rule: max 8 vehicles per resident)
-    sort_order = max(1, min(sort_order, 8))
+    # Clamp to the resident's strategy-defined vehicle cap.
+    sort_order = max(1, min(sort_order, max_vehicles))
 
     # If the requested sort_order is already taken, shift later vehicles backward
     existing_with_sort = db.query(Vehicle).filter_by(
@@ -150,9 +151,11 @@ async def sort_order_preview(request: Request, vehicle_id: int, new_sort: int, u
     
     current_sort_order = vehicle.sort_order
     resident_id = vehicle.resident_id
-    
-    # Clamp to business rule: sort_order must be in 1..8
-    new_sort_order = max(1, min(new_sort, 8))
+
+    # Clamp to the resident's strategy-defined vehicle cap.
+    resident = db.query(Resident).filter_by(id=resident_id).first() if resident_id else None
+    cap = get_resident_max_vehicles(resident, db) if resident else 8
+    new_sort_order = max(1, min(new_sort, cap))
     
     if new_sort_order == current_sort_order:
         return {"affected": []}
@@ -238,9 +241,11 @@ async def edit_vehicle(request: Request, vehicle_id: int, user: dict = Depends(r
     
     current_sort_order = vehicle.sort_order
     resident_id = vehicle.resident_id
-    
-    # Clamp sort order to business rule 1..8
-    new_sort_order = max(1, min(new_sort_order, 8))
+
+    # Clamp sort order to the resident's strategy-defined vehicle cap.
+    resident = vehicle.resident
+    cap = get_resident_max_vehicles(resident, db) if resident else 8
+    new_sort_order = max(1, min(new_sort_order, cap))
     
     # Adjust sort orders of sibling vehicles if the order changed
     if new_sort_order != current_sort_order:
