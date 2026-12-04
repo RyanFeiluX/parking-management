@@ -1,4 +1,5 @@
 from fastapi import APIRouter, Request, Depends
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from datetime import datetime, date
 
@@ -30,7 +31,15 @@ def _default_strategy_id(db: Session) -> int:
 async def list_fee_tiers(request: Request, user: dict = Depends(require_role("admin", "super_admin"))):
     db = request.state.db
     show_history = request.query_params.get("show_history", "false") == "true"
+    success = request.query_params.get("success", "")
+    error = request.query_params.get("error", "")
     default_id = _default_strategy_id(db)
+
+    # Fetch the default strategy row itself so the page can render its
+    # max_vehicles setting (the single source of truth for default strategy config).
+    default_strategy = None
+    if default_id is not None:
+        default_strategy = db.query(BillingStrategy).filter_by(id=default_id).first()
 
     base_q = db.query(FeeTier)
     if default_id is not None:
@@ -45,7 +54,10 @@ async def list_fee_tiers(request: Request, user: dict = Depends(require_role("ad
         "request": request,
         "current_user": user,
         "tiers": tiers,
-        "show_history": show_history
+        "show_history": show_history,
+        "default_strategy": default_strategy,
+        "success": success,
+        "error": error,
     })
 
 @router.get("/add")
@@ -210,3 +222,46 @@ async def edit_fee_tier(request: Request, tier_id: int, user: dict = Depends(req
         "tiers": tiers,
         "success": "档位规则已更新（创建新版本）"
     })
+
+@router.post("/max-vehicles")
+async def update_max_vehicles(request: Request, user: dict = Depends(require_role("super_admin"))):
+    """Update the per-resident vehicle cap of the default billing strategy.
+
+    This is the single source of truth for the default strategy's max_vehicles.
+    Custom strategies are managed via the billing-strategies page and are not
+    affected by this endpoint.
+    """
+    from urllib.parse import quote
+
+    form_data = await request.form()
+    try:
+        new_cap = int(form_data.get("max_vehicles") or 0)
+    except ValueError:
+        new_cap = 0
+    if new_cap < 1:
+        return RedirectResponse(
+            url=f"/fee-tiers?error={quote('车辆上限必须是 ≥1 的整数')}",
+            status_code=302,
+        )
+
+    db = request.state.db
+    strategy = db.query(BillingStrategy).filter_by(is_default=True).first()
+    if not strategy:
+        return RedirectResponse(
+            url="/fee-tiers?error=" + quote("未找到默认策略"),
+            status_code=302,
+        )
+
+    old_cap = strategy.max_vehicles
+    strategy.max_vehicles = new_cap
+    db.commit()
+
+    client_host = request.client.host if request.client else "unknown"
+    log_operation(db, user["user_id"], "update_default_max_vehicles",
+                  f"默认策略 v{strategy.version}",
+                  f"车辆上限: {old_cap} → {new_cap} 辆", client_host)
+
+    return RedirectResponse(
+        url=f"/fee-tiers?success={quote(f'车辆上限已更新为 {new_cap} 辆')}",
+        status_code=302,
+    )

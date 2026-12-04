@@ -14,10 +14,32 @@
         {% endif %}
         {% if current_user.role == 'super_admin' %}
         <div class="alert alert-info small">
-            当前页面仅编辑「默认计费策略」的费用档位。如需为商铺/特殊住户创建独立策略（含车辆上限），请到
+            当前页面编辑「默认计费策略」：档位变更（含历史）与每住户车辆上限都在这里维护。如需为商铺/特殊住户创建独立策略（含车辆上限），请到
             <a href="/billing-strategies" class="alert-link">📐 计费策略</a> 管理。
         </div>
         {% endif %}
+
+        {% if default_strategy %}
+        <div class="card mb-2">
+            <div class="card-body py-2 d-flex align-items-center flex-wrap gap-2">
+                <span class="fw-bold small">默认策略设置</span>
+                <span class="small text-muted">每住户车辆上限</span>
+                {% if current_user.role == 'super_admin' %}
+                <form method="post" action="/fee-tiers/max-vehicles" class="d-flex align-items-center gap-2 mb-0">
+                    <input type="number" name="max_vehicles" class="form-control form-control-sm"
+                           style="width:80px" min="1"
+                           value="{{ default_strategy.max_vehicles }}" required>
+                    <button type="submit" class="btn btn-sm btn-primary">保存</button>
+                </form>
+                {% else %}
+                <span class="me-1"><strong>{{ default_strategy.max_vehicles }}</strong> 辆</span>
+                <span class="text-muted small">（仅超级管理员可修改）</span>
+                {% endif %}
+                <span class="small text-muted ms-auto">超过该数量的车辆视为临时车辆</span>
+            </div>
+        </div>
+        {% endif %}
+
         <div class="card">
             <div class="card-header d-flex justify-content-between">
                 <span>收费档位</span>

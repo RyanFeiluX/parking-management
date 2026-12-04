@@ -29,8 +29,11 @@
                     {% if v.strategy.description %}<div class="small text-muted mt-1">{{ v.strategy.description }}</div>{% endif %}
                 </div>
                 <div>
-                    {% if v.strategy.is_active %}
+                    {% if v.strategy.is_active and not v.strategy.is_default %}
                         <a href="/billing-strategies/{{ v.strategy.id }}/edit" class="btn btn-sm btn-outline-primary">以此为基础编辑</a>
+                    {% endif %}
+                    {% if v.strategy.is_default %}
+                        <a href="/fee-tiers" class="btn btn-sm btn-outline-primary">前往收费标准修改</a>
                     {% endif %}
                 </div>
             </div>

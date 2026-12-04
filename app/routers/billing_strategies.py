@@ -200,6 +200,11 @@ async def edit_strategy_page(request: Request, strategy_id: int, user: dict = De
     strategy = db.query(BillingStrategy).filter_by(id=strategy_id).first()
     if not strategy:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="策略不存在")
+    # Default strategy edits are centralized on the fee-tiers page to avoid
+    # two divergent versioning mechanisms overwriting each other.
+    if strategy.is_default:
+        show_inactive = request.query_params.get("show_inactive", "false") == "true"
+        return _list_redirect(error="默认策略请到收费标准页修改", show_inactive=show_inactive)
     today = date.today().isoformat()
     show_inactive = request.query_params.get("show_inactive", "false") == "true"
     return templates.TemplateResponse("billing_strategies/form.html", {
@@ -218,9 +223,15 @@ async def edit_strategy(request: Request, strategy_id: int, user: dict = Depends
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="策略不存在")
 
     form_data = await request.form()
+    show_inactive = (form_data.get("show_inactive") or "") == "true"
+
+    # Default strategy edits are centralized on the fee-tiers page to avoid
+    # two divergent versioning mechanisms overwriting each other.
+    if strategy.is_default:
+        return _list_redirect(error="默认策略请到收费标准页修改", show_inactive=show_inactive)
+
     name = (form_data.get("name") or "").strip()
     description = (form_data.get("description") or "").strip()
-    show_inactive = (form_data.get("show_inactive") or "") == "true"
     try:
         max_vehicles = int(form_data.get("max_vehicles") or strategy.max_vehicles)
     except ValueError:

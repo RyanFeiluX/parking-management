@@ -7,7 +7,7 @@
 <div class="d-flex justify-content-between align-items-center mb-3">
     <div>
         <a href="/billing-strategies/add" class="btn btn-primary">+ 新建特殊策略</a>
-        <span class="text-muted ms-2">默认策略为系统内置，所有住户默认绑定；特殊策略由超级管理员绑定给指定住户。</span>
+        <span class="text-muted ms-2">默认策略为系统内置，所有住户默认绑定（档位与车辆上限请到 <a href="/fee-tiers">收费标准</a> 修改）；特殊策略由超级管理员绑定给指定住户。</span>
     </div>
     <div class="form-check form-switch ms-3">
         <input class="form-check-input" type="checkbox" id="showInactiveSwitch"
@@ -60,8 +60,12 @@
                         {% endif %}
                     </td>
                     <td>
+                        {% if row.strategy.is_default %}
+                        <a href="/fee-tiers" class="btn btn-sm btn-outline-primary">前往收费标准修改</a>
+                        {% else %}
                         <a href="/billing-strategies/{{ row.strategy.id }}/edit" class="btn btn-sm btn-outline-primary">编辑（生成新版本）</a>
                         <a href="/billing-strategies/{{ row.strategy.id }}/history" class="btn btn-sm btn-outline-secondary">版本历史</a>
+                        {% endif %}
                         {% if not row.strategy.is_default and row.strategy.is_active %}
                         <form method="post" action="/billing-strategies/{{ row.strategy.id }}/deactivate" class="d-inline"
                               onsubmit="return confirm('停用后该策略不再可绑定新住户，已绑定住户不受影响。确认停用？')">
