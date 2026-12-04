@@ -62,14 +62,14 @@
                             <td>{{ item.resident.owner_name }}</td>
                             <td>{{ item.resident.phone or '-' }}</td>
                             <td>
-                                <span class="badge bg-primary">{{ item.vehicle_count }}/8</span>
+                                <span class="badge bg-primary">{{ item.vehicle_count }}</span>
                             </td>
                             <td{% if item.expired_count > 0 %} class="text-danger"{% endif %}>{{ item.expired_count }}</td>
                             <td>
                                 <a href="/residents/{{ item.resident.id }}" class="btn btn-sm btn-info">查看</a>
                                 {% if item.resident.is_special %}
                                 {% if current_user.role == 'super_admin' %}
-                                {% if item.vehicle_count < 8 %}
+                                {% if item.vehicle_count < item.max_vehicles %}
                                 <a href="/residents/{{ item.resident.id }}" class="btn btn-sm btn-success">
                                     + 车辆
                                 </a>
@@ -81,7 +81,7 @@
                                 {% endif %}
                                 {% else %}
                                 {% if current_user.role in ['admin', 'super_admin'] %}
-                                {% if item.vehicle_count < 8 %}
+                                {% if item.vehicle_count < item.max_vehicles %}
                                 <a href="/residents/{{ item.resident.id }}" class="btn btn-sm btn-success">
                                     + 车辆
                                 </a>

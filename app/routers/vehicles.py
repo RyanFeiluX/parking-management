@@ -7,7 +7,7 @@ from ..models import Vehicle, Resident, VehiclePause, Invoice, PaymentRecord, Op
 from ..deps import require_role, require_login
 from ..utils import validate_plate_number, get_resident_max_vehicles
 from ..jinja import templates
-from .residents import build_resident_detail_context
+from .residents import build_resident_detail_context, build_resident_list_context
 
 router = APIRouter()
 
@@ -34,7 +34,7 @@ async def add_vehicle(request: Request, resident_id: int, user: dict = Depends(r
         db = request.state.db
         resident = db.query(Resident).filter_by(id=resident_id).first()
         if not resident:
-            return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": db.query(Resident).all(), "error": "住户不存在"})
+            return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "住户不存在"})
         return templates.TemplateResponse("residents/detail.html",
             build_resident_detail_context(resident, db, request, user, extra={"error": msg}))
     
@@ -50,7 +50,7 @@ async def add_vehicle(request: Request, resident_id: int, user: dict = Depends(r
     resident = db.query(Resident).filter_by(id=resident_id).first()
     
     if not resident:
-        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": db.query(Resident).all(), "error": "住户不存在"})
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "住户不存在"})
     
     # Vehicle count limit comes from the resident's bound billing strategy.
     max_vehicles = get_resident_max_vehicles(resident, db)
@@ -139,7 +139,7 @@ async def edit_vehicle_page(request: Request, vehicle_id: int, user: dict = Depe
     db = request.state.db
     vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
     if not vehicle:
-        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": db.query(Resident).all(), "error": "车辆不存在"})
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "车辆不存在"})
     return templates.TemplateResponse("vehicles/form.html", {"request": request, "current_user": user, "vehicle": vehicle})
 
 @router.get("/{vehicle_id}/sort-order-preview")
@@ -207,7 +207,7 @@ async def edit_vehicle(request: Request, vehicle_id: int, user: dict = Depends(r
     db = request.state.db
     vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
     if not vehicle:
-        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": db.query(Resident).all(), "error": "车辆不存在"})
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "车辆不存在"})
     
     # 检查车库编号唯一性（排除自己）
     if garage_number:
@@ -293,7 +293,7 @@ async def delete_vehicle(request: Request, vehicle_id: int, user: dict = Depends
     db = request.state.db
     vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
     if not vehicle:
-        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": db.query(Resident).all(), "error": "车辆不存在"})
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "车辆不存在"})
     
     resident = vehicle.resident
     target_name = f"车辆 {vehicle.plate_number}"
@@ -319,7 +319,7 @@ async def move_up(request: Request, vehicle_id: int, user: dict = Depends(requir
     db = request.state.db
     vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
     if not vehicle:
-        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": db.query(Resident).all(), "error": "车辆不存在"})
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "车辆不存在"})
     
     if vehicle.sort_order == 1:
         resident = vehicle.resident
@@ -347,7 +347,7 @@ async def move_down(request: Request, vehicle_id: int, user: dict = Depends(requ
     db = request.state.db
     vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
     if not vehicle:
-        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": db.query(Resident).all(), "error": "车辆不存在"})
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "车辆不存在"})
     
     max_sort_row = db.query(func.max(Vehicle.sort_order)).filter_by(resident_id=vehicle.resident_id).first()
     max_sort = max_sort_row[0] if max_sort_row[0] is not None else 0
@@ -378,7 +378,7 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     db = request.state.db
     old_vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
     if not old_vehicle or old_vehicle.resident_id is None:
-        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": db.query(Resident).all(), "error": "车辆不存在或已不在住户名下"})
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "车辆不存在或已不在住户名下"})
 
     resident = old_vehicle.resident
     form_data = await request.form()

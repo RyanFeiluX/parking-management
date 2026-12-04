@@ -5,7 +5,7 @@ from datetime import datetime
 
 from ..models import Resident, Vehicle, PaymentRecord, Invoice, OperationLog, BillingStrategy
 from ..deps import require_role, require_login
-from ..utils import generate_room_number, get_area_options, resolve_resident_strategy_id
+from ..utils import generate_room_number, get_area_options, resolve_resident_strategy_id, get_resident_max_vehicles
 from ..jinja import templates
 
 router = APIRouter()
@@ -41,7 +41,8 @@ def build_resident_list_context(db):
         resident_data.append({
             "resident": r,
             "vehicle_count": vehicle_count,
-            "expired_count": expired_count
+            "expired_count": expired_count,
+            "max_vehicles": get_resident_max_vehicles(r, db),
         })
     return resident_data
 
@@ -139,7 +140,8 @@ async def list_residents(request: Request, user: dict = Depends(require_login)):
         resident_data.append({
             "resident": r,
             "vehicle_count": vehicle_count,
-            "expired_count": expired_count
+            "expired_count": expired_count,
+            "max_vehicles": get_resident_max_vehicles(r, db),
         })
     
     return templates.TemplateResponse("residents/list.html", {
@@ -238,8 +240,7 @@ async def resident_detail(request: Request, resident_id: int, user: dict = Depen
     db = request.state.db
     resident = db.query(Resident).filter_by(id=resident_id).first()
     if not resident:
-        residents = db.query(Resident).all()
-        resident_data = [{"resident": r, "vehicle_count": len(r.vehicles), "expired_count": 0} for r in residents]
+        resident_data = build_resident_list_context(db)
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "error": "住户不存在"})
     
     invoices = []
