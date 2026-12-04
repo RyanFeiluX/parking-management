@@ -55,7 +55,10 @@
             </div>
         </div>
 
-        {% if current_user.role == 'super_admin' %}
+        {# Billing strategy binding: only special residents (shops) are allowed
+           to bind a non-default strategy. Regular residents always follow the
+           default strategy, so the binding card is hidden entirely. #}
+        {% if resident.is_special and current_user.role == 'super_admin' %}
         <div class="card mb-4">
             <div class="card-header d-flex justify-content-between align-items-center">
                 <span>📐 计费策略绑定</span>

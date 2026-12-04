@@ -338,6 +338,12 @@ async def bind_resident_strategy(request: Request, resident_id: int, user: dict 
         resident_data = build_resident_list_context(db)
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "error": "住户不存在"})
 
+    # Regular residents must always follow the default strategy; only special
+    # residents (shops) are allowed to bind a custom strategy.
+    if not resident.is_special:
+        return templates.TemplateResponse("residents/detail.html",
+            build_resident_detail_context(resident, db, request, user, extra={"error": "普通住户固定使用默认策略，不可绑定其他策略"}))
+
     if not strategy_id:
         return templates.TemplateResponse("residents/detail.html",
             build_resident_detail_context(resident, db, request, user, extra={"error": "请选择计费策略"}))
