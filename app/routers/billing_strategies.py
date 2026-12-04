@@ -1,6 +1,8 @@
 from fastapi import APIRouter, Request, Depends, HTTPException, status
+from fastapi.responses import RedirectResponse
 from sqlalchemy.orm import Session
 from datetime import datetime, date
+from urllib.parse import quote
 
 from ..models import BillingStrategy, FeeTier, Resident, OperationLog
 from ..deps import require_role
@@ -68,6 +70,9 @@ async def list_strategies(request: Request, user: dict = Depends(require_role("s
     db = request.state.db
     # Toggle: show deactivated strategies only when requested via query param.
     show_inactive = request.query_params.get("show_inactive", "false") == "true"
+    # PRG: success/error messages are carried via query params after POST redirects.
+    success = request.query_params.get("success", "")
+    error = request.query_params.get("error", "")
 
     query = db.query(BillingStrategy).order_by(
         BillingStrategy.is_default.desc(),
@@ -90,7 +95,21 @@ async def list_strategies(request: Request, user: dict = Depends(require_role("s
         "current_user": user,
         "rows": rows,
         "show_inactive": show_inactive,
+        "success": success,
+        "error": error,
     })
+
+def _list_redirect(success: str = "", error: str = "") -> RedirectResponse:
+    """Build a RedirectResponse back to the list page, carrying optional message."""
+    params = []
+    if success:
+        params.append(f"success={quote(success)}")
+    if error:
+        params.append(f"error={quote(error)}")
+    url = "/billing-strategies"
+    if params:
+        url += "?" + "&".join(params)
+    return RedirectResponse(url=url, status_code=302)
 
 @router.get("/add")
 async def add_strategy_page(request: Request, user: dict = Depends(require_role("super_admin"))):
@@ -163,14 +182,8 @@ async def add_strategy(request: Request, user: dict = Depends(require_role("supe
                   f"策略 {name} v{strategy.version}",
                   f"新建策略: max_vehicles={max_vehicles}, 档位{len(rows)}条", client_host)
 
-    strategies = db.query(BillingStrategy).order_by(
-        BillingStrategy.is_default.desc(), BillingStrategy.id.asc()
-    ).all()
-    rows_ctx = [{"strategy": s, "tiers": _strategy_tiers(db, s.id),
-                 "binding_count": _strategy_binding_count(db, s.id)} for s in strategies]
-    return templates.TemplateResponse("billing_strategies/list.html", {
-        "request": request, "current_user": user, "rows": rows_ctx, "success": f"策略「{name}」已创建",
-    })
+    # PRG: redirect to list so refreshing the URL does not re-create the strategy.
+    return _list_redirect(success=f"策略「{name}」已创建")
 
 @router.get("/{strategy_id}/edit")
 async def edit_strategy_page(request: Request, strategy_id: int, user: dict = Depends(require_role("super_admin"))):
@@ -255,15 +268,8 @@ async def edit_strategy(request: Request, strategy_id: int, user: dict = Depends
                   f"策略 {name} v{new_strategy.version}",
                   f"由 v{strategy.version} 升级: max_vehicles={max_vehicles}, 档位{len(rows)}条", client_host)
 
-    strategies = db.query(BillingStrategy).order_by(
-        BillingStrategy.is_default.desc(), BillingStrategy.id.asc()
-    ).all()
-    rows_ctx = [{"strategy": s, "tiers": _strategy_tiers(db, s.id),
-                 "binding_count": _strategy_binding_count(db, s.id)} for s in strategies]
-    return templates.TemplateResponse("billing_strategies/list.html", {
-        "request": request, "current_user": user, "rows": rows_ctx,
-        "success": f"策略「{name}」已生成 v{new_strategy.version}",
-    })
+    # PRG: redirect to list so refreshing the URL does not re-create the version.
+    return _list_redirect(success=f"策略「{name}」已生成 v{new_strategy.version}")
 
 @router.get("/{strategy_id}/history")
 async def strategy_history(request: Request, strategy_id: int, user: dict = Depends(require_role("super_admin"))):
@@ -309,15 +315,8 @@ async def deactivate_strategy(request: Request, strategy_id: int, user: dict = D
     if not strategy:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="策略不存在")
     if strategy.is_default:
-        strategies = db.query(BillingStrategy).order_by(
-            BillingStrategy.is_default.desc(), BillingStrategy.id.asc()
-        ).all()
-        rows_ctx = [{"strategy": s, "tiers": _strategy_tiers(db, s.id),
-                     "binding_count": _strategy_binding_count(db, s.id)} for s in strategies]
-        return templates.TemplateResponse("billing_strategies/list.html", {
-            "request": request, "current_user": user, "rows": rows_ctx,
-            "error": "默认策略不可停用",
-        })
+        # PRG: surface the error on the list page.
+        return _list_redirect(error="默认策略不可停用")
 
     strategy.is_active = False
     db.commit()
@@ -326,11 +325,5 @@ async def deactivate_strategy(request: Request, strategy_id: int, user: dict = D
     log_operation(db, user["user_id"], "deactivate_billing_strategy",
                   f"策略 {strategy.name} v{strategy.version}", "停用策略（已绑定住户不受影响）", client_host)
 
-    strategies = db.query(BillingStrategy).order_by(
-        BillingStrategy.is_default.desc(), BillingStrategy.id.asc()
-    ).all()
-    rows_ctx = [{"strategy": s, "tiers": _strategy_tiers(db, s.id),
-                 "binding_count": _strategy_binding_count(db, s.id)} for s in strategies]
-    return templates.TemplateResponse("billing_strategies/list.html", {
-        "request": request, "current_user": user, "rows": rows_ctx, "success": "策略已停用",
-    })
+    # PRG: redirect to list so refreshing the URL does not re-deactivate.
+    return _list_redirect(success="策略已停用")

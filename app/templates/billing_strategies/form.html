@@ -36,7 +36,7 @@
                     </div>
                     <div class="mb-3">
                         <label class="form-label">备注（合同说明等）</label>
-                        <textarea name="description" class="form-control" rows="2">{{ strategy.description if strategy else '' }}</textarea>
+                        <textarea name="description" class="form-control" rows="2">{{ (strategy.description if strategy else '') or '' }}</textarea>
                     </div>
 
                     <hr>
