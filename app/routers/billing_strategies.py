@@ -66,11 +66,16 @@ def _parse_tier_rows(form_data) -> list[dict]:
 @router.get("/")
 async def list_strategies(request: Request, user: dict = Depends(require_role("super_admin"))):
     db = request.state.db
-    # Group by logical root id (the oldest ancestor in the version chain).
-    strategies = db.query(BillingStrategy).order_by(
+    # Toggle: show deactivated strategies only when requested via query param.
+    show_inactive = request.query_params.get("show_inactive", "false") == "true"
+
+    query = db.query(BillingStrategy).order_by(
         BillingStrategy.is_default.desc(),
         BillingStrategy.id.asc()
-    ).all()
+    )
+    if not show_inactive:
+        query = query.filter(BillingStrategy.is_active == True)
+    strategies = query.all()
 
     rows = []
     for s in strategies:
@@ -84,6 +89,7 @@ async def list_strategies(request: Request, user: dict = Depends(require_role("s
         "request": request,
         "current_user": user,
         "rows": rows,
+        "show_inactive": show_inactive,
     })
 
 @router.get("/add")
