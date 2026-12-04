@@ -3,7 +3,10 @@ import json
 from sqlalchemy import create_engine
 from sqlalchemy.ext.declarative import declarative_base
 from sqlalchemy.orm import sessionmaker
-from ._path import get_db_path, get_config_path, ensure_user_data_dir
+from ._path import get_db_path, get_config_path, ensure_user_data_dir, migrate_legacy_user_data
+
+# Copy legacy data before resolving the database path (frozen builds only).
+migrate_legacy_user_data()
 
 def _get_database_url():
     config_path = get_config_path()

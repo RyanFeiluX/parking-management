@@ -2,6 +2,7 @@
 ; 需要 Inno Setup 6+ (https://jrsoftware.org/isdl.php)
 
 #define MyAppName "停车费管理系统"
+#define MyAppDirName "parkman"
 #ifndef MyAppVersion
 #define MyAppVersion "1.8.15"
 #endif
@@ -18,7 +19,8 @@
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
-DefaultDirName={localappdata}\{#MyAppName}
+DefaultDirName={localappdata}\{#MyAppDirName}
+UsePreviousAppDir=no
 DefaultGroupName={#MyAppName}
 UninstallDisplayIcon={app}\parkman.ico
 SetupIconFile=app\static\favicon.ico
@@ -44,6 +46,10 @@ Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: 
 [Files]
 Source: "dist\{#MyAppExeName}"; DestDir: "{app}"; Flags: ignoreversion
 Source: "app\static\favicon.ico"; DestDir: "{app}"; DestName: "parkman.ico"; Flags: ignoreversion
+
+[InstallDelete]
+; Remove the legacy Chinese-named install directory on upgrade (user data lives in %APPDATA%).
+Type: filesandordirs; Name: "{localappdata}\停车费管理系统"
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; IconFilename: "{app}\parkman.ico"; WorkingDir: "{app}"

@@ -26,7 +26,7 @@ build-installer.bat
 
 直接双击 `dist\parkman.exe`，无需安装，等待数秒即可在浏览器中自动打开系统。
 - 无需安装 Python
-- 数据库自动创建在用户数据目录（`%APPDATA%\停车费管理系统\parking.db`）
+- 数据库自动创建在用户数据目录（`%APPDATA%\parkman\parking.db`）
 - 关闭控制台窗口即停止服务
 
 ### 面向开发者
@@ -138,10 +138,10 @@ parking-management/
 ## 数据管理
 
 **数据库位置：**
-- **打包模式（exe/安装包）：** `%APPDATA%\停车费管理系统\parking.db`
+- **打包模式（exe/安装包）：** `%APPDATA%\parkman\parking.db`
 - **开发模式：** `./data/parking.db`
 
-数据目录在卸载时**不会被删除**，因此重新安装应用会保留所有数据。
+数据目录在卸载时**不会被删除**，因此重新安装应用会保留所有数据。从旧版本（数据目录为 `%APPDATA%\停车费管理系统`）升级时，首次启动会自动把 `parking.db` 与 `config.json` 复制到新目录，原目录保留作为回退。
 
 **自定义数据库路径：**
 1. 以 `super_admin` 身份登录
