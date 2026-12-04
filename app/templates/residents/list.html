@@ -21,12 +21,18 @@
             </div>
             <div class="card-body">
                 <form method="get" class="mb-3">
-                    <div class="row">
-                        <div class="col-md-6">
+                    <div class="row align-items-end">
+                        <div class="col-md-4">
                             <input type="text" name="q" class="form-control" placeholder="搜索房号、业主姓名、电话" value="{{ search_query }}">
                         </div>
                         <div class="col-md-2">
                             <button type="submit" class="btn btn-primary">搜索</button>
+                        </div>
+                        <div class="col-md-auto ms-3">
+                            <div class="form-check">
+                                <input class="form-check-input" type="checkbox" id="showExpired" name="show_expired" value="1" {% if show_expired %}checked{% endif %} onchange="this.form.submit()">
+                                <label class="form-check-label" for="showExpired">显示失效特殊户号</label>
+                            </div>
                         </div>
                     </div>
                 </form>

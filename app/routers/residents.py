@@ -97,6 +97,7 @@ def build_resident_detail_context(resident, db, request, user, extra=None):
 async def list_residents(request: Request, user: dict = Depends(require_login)):
     db = request.state.db
     search_query = request.query_params.get("q", "")
+    show_expired = request.query_params.get("show_expired", "") == "1"
     
     query = db.query(Resident)
     if search_query:
@@ -104,6 +105,12 @@ async def list_residents(request: Request, user: dict = Depends(require_login)):
             (Resident.room_number.ilike(f"%{search_query}%")) |
             (Resident.owner_name.ilike(f"%{search_query}%")) |
             (Resident.phone.ilike(f"%{search_query}%"))
+        )
+    
+    # Default: hide expired special residents unless show_expired=1.
+    if not show_expired:
+        query = query.filter(
+            ~((Resident.is_special == True) & (Resident.status == "失效"))
         )
     
     residents = query.all()
@@ -122,7 +129,13 @@ async def list_residents(request: Request, user: dict = Depends(require_login)):
             "expired_count": expired_count
         })
     
-    return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "search_query": search_query})
+    return templates.TemplateResponse("residents/list.html", {
+        "request": request,
+        "current_user": user,
+        "residents": resident_data,
+        "search_query": search_query,
+        "show_expired": show_expired,
+    })
 
 @router.get("/add")
 async def add_resident_page(request: Request, user: dict = Depends(require_role("admin", "super_admin"))):
