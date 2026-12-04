@@ -1,6 +1,6 @@
 import os
 from fastapi import FastAPI, Depends, Request, HTTPException, Response
-from fastapi.responses import RedirectResponse
+from fastapi.responses import RedirectResponse, FileResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy.orm import Session
 from datetime import datetime, date
@@ -19,7 +19,10 @@ app = FastAPI()
 
 @app.get("/favicon.ico")
 async def favicon():
-    return RedirectResponse(url="/static/favicon.svg")
+    return FileResponse(
+        os.path.join(get_data_dir(), "app/static/favicon.ico"),
+        media_type="image/x-icon",
+    )
 
 def init_default_settings(db: Session):
     settings = [
