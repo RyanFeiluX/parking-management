@@ -9,10 +9,12 @@
     .table-invoice .btn-sm { font-size: 0.75rem; padding: 0.15rem 0.3rem; }
     .table-invoice .badge { font-size: 0.7rem; }
     .table-invoice td, .table-invoice th { padding: 0.3rem 0.4rem; }
-    .table-invoice .col-title { min-width: 4ch; }
+    .table-invoice .col-title { min-width: 6ch; }
     .table-invoice .col-tax-id,
     .table-invoice .col-invoice-no,
     .table-invoice .col-email { min-width: 4ch; word-break: break-word; white-space: normal; }
+    .table-invoice .col-phone { min-width: 4ch; max-width: 12ch; white-space: normal; overflow-wrap: break-word; }
+    .table-invoice .btn-reverse { padding-top: 0.05rem; padding-bottom: 0.05rem; line-height: 1.1; }
     .filter-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .filter-col-status { flex: 0 0 11%; }
     .filter-col-type { flex: 0 0 10%; }
@@ -78,7 +80,7 @@
                             <th class="col-title">发票抬头</th>
                             <th class="col-tax-id">税号</th>
                             <th class="col-invoice-no">发票号码</th>
-                            <th>电话</th>
+                            <th class="col-phone">电话</th>
                             <th class="col-email">邮箱</th>
                             <th>类型</th>
                             <th>金额</th>
@@ -120,7 +122,7 @@
                                 {{ item.invoice.invoice_number or '-' }}
                                 {% endif %}
                             </td>
-                            <td>{{ item.invoice.phone or '-' }}</td>
+                            <td class="col-phone">{{ item.invoice.phone or '-' }}</td>
                             <td class="col-email">{{ item.invoice.email or '-' }}</td>
                             <td>
                                 {% if item.invoice.invoice_type == '专票' %}
@@ -149,7 +151,7 @@
                                     {{ item.invoice.completed_at.strftime('%Y-%m-%d %H:%M') }} 完成
                                     {% endif %}
                                 </span>
-                                <button type="button" class="btn btn-sm btn-danger ms-1" onclick="openReverseModal({{ item.invoice.id }})">冲销</button>
+                                <button type="button" class="btn btn-sm btn-danger ms-1 btn-reverse" onclick="openReverseModal({{ item.invoice.id }})">冲销</button>
                                 {% elif item.invoice.status is invoice_status 'REVERSED' %}
                                 <span class="text-muted small">
                                     {% if item.invoice.completed_at %}
