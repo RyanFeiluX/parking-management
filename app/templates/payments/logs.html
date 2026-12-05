@@ -11,6 +11,10 @@
     .filter-col-date { flex: 0 0 145px; }
     .filter-col-text { flex: 0 0 135px; }
     .filter-col-select { flex: 0 0 130px; }
+    .merge-btn { padding-top: 0.05rem; padding-bottom: 0.05rem; line-height: 1.1; }
+    .pause-toggle-wrap { display: flex; align-items: center; margin-left: 1.25rem; }
+    .pause-toggle-label { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
+    .col-remark { max-width: 8em; white-space: normal; overflow-wrap: break-word; }
 </style>
 <div class="row">
     <div class="col">
@@ -51,6 +55,11 @@
                         <div>
                             <button type="submit" class="btn btn-primary">筛选</button>
                         </div>
+                        <div class="pause-toggle-wrap">
+                            <label class="pause-toggle-label">
+                                <input type="checkbox" id="pauseColToggle"> 显示暂停时段
+                            </label>
+                        </div>
                     </div>
                 </form>
 
@@ -64,11 +73,11 @@
                             <th>车牌号</th>
                             <th style="min-width: 4em;">住户</th>
                             <th style="min-width: 10em;">缴费时段</th>
-                            <th style="min-width: 10em;">暂停时段</th>
+                            <th class="col-pause" style="min-width: 10em;">暂停时段</th>
                             <th>金额</th>
                             <th style="min-width: 3em;">方式</th>
                             <th style="min-width: 4em;">操作人</th>
-                            <th>备注</th>
+                            <th class="col-remark">备注</th>
                             <th>开票</th>
                         </tr>
                     </thead>
@@ -85,7 +94,7 @@
                             <td>{{ item.vehicle.plate_number }}</td>
                             <td>{{ item.resident.room_number if item.resident else '-' }}</td>
                             <td>{{ item.payment.period_type }} {{ item.payment.period_start.strftime('%Y-%m-%d') }}~{{ item.payment.period_end.strftime('%Y-%m-%d') }}</td>
-                            <td>
+                            <td class="col-pause">
                                 {% if item.pauses %}
                                 {% for pr in item.pauses %}
                                 {{ pr.pause_start }}~{{ pr.pause_end }}（{{ pr.pause_months }}个月）{% if not loop.last %}<br>{% endif %}
@@ -97,7 +106,7 @@
                             <td>{{ item.payment.amount }}</td>
                             <td>{{ item.payment.payment_method or '-' }}</td>
                             <td>{{ item.operator.username if item.operator else '-' }}</td>
-                            <td>{{ item.payment.remark or '-' }}</td>
+                            <td class="col-remark">{{ item.payment.remark or '-' }}</td>
                             <td>
                                 {% if item.payment.invoice and not (item.payment.invoice.status is invoice_status 'CANCELLED') and not (item.payment.invoice.status is invoice_status 'REVERSED') %}
                                 <span class="{{ item.payment.invoice.status|status_badge }}">
@@ -114,7 +123,7 @@
                     </tbody>
                 </table>
                 </div>
-                <p class="text-muted small"><span id="selected-count">0</span> 条记录已选择 <button class="btn btn-sm btn-primary ms-2" onclick="mergeInvoice()" id="mergeBtn" disabled>合并开票</button></p>
+                <p class="text-muted small"><span id="selected-count">0</span> 条记录已选择 <button class="btn btn-sm btn-primary ms-2 merge-btn" onclick="mergeInvoice()" id="mergeBtn" disabled>合并开票</button></p>
             </div>
         </div>
     </div>
@@ -148,5 +157,31 @@ function mergeInvoice() {
         window.location.href = '/invoices/create?payment_ids=' + ids.join(',');
     }
 }
+
+// Toggle visibility of the "pause period" column; remember choice in localStorage.
+var PAUSE_STORAGE_KEY = 'parking.showPauseCol';
+
+function applyPauseColVisible(visible) {
+    var cells = document.querySelectorAll('.col-pause');
+    for (var i = 0; i < cells.length; i++) {
+        cells[i].hidden = !visible;
+    }
+}
+
+function initPauseColToggle() {
+    var toggle = document.getElementById('pauseColToggle');
+    // Default (no stored preference): hidden.
+    var stored = localStorage.getItem(PAUSE_STORAGE_KEY);
+    var visible = stored === '1';
+    toggle.checked = visible;
+    applyPauseColVisible(visible);
+    toggle.addEventListener('change', function() {
+        var show = toggle.checked;
+        localStorage.setItem(PAUSE_STORAGE_KEY, show ? '1' : '0');
+        applyPauseColVisible(show);
+    });
+}
+
+document.addEventListener('DOMContentLoaded', initPauseColToggle);
 </script>
 {% endblock %}
