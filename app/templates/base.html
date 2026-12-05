@@ -57,6 +57,9 @@
         .form-control:placeholder-shown + .filter-clear-btn {
             visibility: hidden;
         }
+        /* Keep vertical scrollbar always visible so page layout does not shift
+           between short pages (e.g. external API) and long pages. */
+        html { overflow-y: scroll; }
     </style>
 </head>
 <body>
