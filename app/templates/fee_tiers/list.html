@@ -6,12 +6,6 @@
 {% block content %}
 <div class="row">
     <div class="col">
-        {% if success %}
-        <div class="alert alert-success">{{ success }}</div>
-        {% endif %}
-        {% if error %}
-        <div class="alert alert-danger">{{ error }}</div>
-        {% endif %}
         {% if current_user.role == 'super_admin' %}
         <div class="alert alert-info small">
             当前页面编辑「默认计费策略」：档位变更（含历史）与每住户车辆上限都在这里维护。如需为商铺/特殊住户创建独立策略（含车辆上限），请到

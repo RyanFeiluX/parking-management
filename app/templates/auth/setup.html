@@ -21,9 +21,6 @@
                 <div class="card">
                     <div class="card-body">
                         <p class="text-muted mb-4">欢迎使用停车费管理系统，请创建超级管理员账号。</p>
-                        {% if error %}
-                        <div class="alert alert-danger">{{ error }}</div>
-                        {% endif %}
                         <form method="post" action="/setup">
                             <div class="mb-3">
                                 <label class="form-label">用户名</label>
@@ -48,5 +45,33 @@
             </div>
         </div>
     </div>
+
+    <!-- Transient toast container (standalone page, does not extend base.html) -->
+    <div id="notification" class="position-fixed top-0 end-0 p-3" style="z-index: 2000; display: none;">
+        <div class="toast show" role="alert" style="min-width: 300px;">
+            <div class="toast-header bg-success text-white">
+                <strong class="me-auto">成功</strong>
+                <button type="button" class="btn-close btn-close-white" onclick="hideNotification()"></button>
+            </div>
+            <div class="toast-body" id="notificationMessage"></div>
+        </div>
+    </div>
+    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js"></script>
+    <script src="/static/js/notification.js"></script>
+    <script>
+    // Standalone page: one-shot success/error params -> transient toast, then strip from URL.
+    (function () {
+        const params = new URLSearchParams(window.location.search);
+        const message = params.get('error') || params.get('success');
+        if (!message) return;
+        showNotification(message, params.get('error') ? 'error' : 'success');
+        try {
+            params.delete('success');
+            params.delete('error');
+            const query = params.toString();
+            window.history.replaceState({}, '', window.location.pathname + (query ? '?' + query : '') + window.location.hash);
+        } catch (e) { /* older browsers: keep URL as-is */ }
+    })();
+    </script>
 </body>
 </html>

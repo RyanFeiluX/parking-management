@@ -8,7 +8,6 @@
     <div class="col-md-10">
         <div class="card">
             <div class="card-body">
-                {% if error %}<div class="alert alert-danger">{{ error }}</div>{% endif %}
                 {% if strategy and strategy.is_default %}
                 <div class="alert alert-info">
                     正在编辑内置默认策略。修改后将生成新版本，原版本归档至「版本历史」。

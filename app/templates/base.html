@@ -171,6 +171,24 @@
     <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.2.3/dist/js/bootstrap.bundle.min.js"></script>
     <script src="/static/js/notification.js"></script>
     <script>
+    // On page load, turn one-shot success/error params (passed via URL query
+    // after a 302 redirect) into a transient toast, then strip them from the
+    // URL so refreshing does not re-trigger the toast.
+    (function () {
+        const params = new URLSearchParams(window.location.search);
+        const message = params.get('error') || params.get('success');
+        if (!message) return;
+        const type = params.get('error') ? 'error' : 'success';
+        showNotification(message, type);
+        try {
+            params.delete('success');
+            params.delete('error');
+            const query = params.toString();
+            const newUrl = window.location.pathname + (query ? '?' + query : '') + window.location.hash;
+            window.history.replaceState({}, '', newUrl);
+        } catch (e) { /* older browsers: keep the URL as-is, toast still shows */ }
+    })();
+
     function clearFilterInput(btn) {
         const input = btn.closest('.filter-input-wrap').querySelector('input');
         if (!input) return;
