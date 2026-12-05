@@ -9,7 +9,7 @@ class InvoiceStatus(str, Enum):
 INVOICE_STATUS_LABELS = {
     InvoiceStatus.PENDING: "等待中",
     InvoiceStatus.COMPLETED: "已完成",
-    InvoiceStatus.CANCELLED: "申请已取消",
+    InvoiceStatus.CANCELLED: "已取消",
     InvoiceStatus.REVERSED: "已冲销",
 }
 
