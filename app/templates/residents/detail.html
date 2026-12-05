@@ -22,7 +22,7 @@
                         <h3>
                             房号: {{ resident.room_number }}
                             {% if resident.is_special %}
-                            <span class="badge bg-warning text-dark ms-2">特殊</span>
+                            <span class="ms-2" title="特殊户号（商铺）">🚩</span>
                             {% if resident.status == '失效' %}
                             <span class="badge bg-secondary ms-1">失效</span>
                             {% endif %}

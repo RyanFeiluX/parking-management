@@ -53,7 +53,7 @@
                             <td>
                                 <a href="/residents/{{ item.resident.id }}" class="fw-bold">{{ item.resident.room_number }}</a>
                                 {% if item.resident.is_special %}
-                                <span class="badge bg-warning text-dark ms-1">特殊</span>
+                                <span class="ms-1" title="特殊户号（商铺）">🚩</span>
                                 {% if item.resident.status == '失效' %}
                                 <span class="badge bg-secondary ms-1">失效</span>
                                 {% endif %}
