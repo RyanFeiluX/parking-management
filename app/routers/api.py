@@ -107,10 +107,12 @@ async def vehicle_status(request: Request, plate_number: str):
     db = request.state.db
     
     api_token_setting = get_system_setting(db, "api_token", "")
-    if api_token_setting:
-        token = request.query_params.get("token", "")
-        if token != api_token_setting:
-            return {"error": "unauthorized"}, 401
+    if not api_token_setting:
+        # Refuse to serve data when no token is configured.
+        return {"error": "api_token not configured"}, 401
+    token = request.query_params.get("token", "")
+    if token != api_token_setting:
+        return {"error": "unauthorized"}, 401
     
     vehicle = db.query(Vehicle).filter_by(plate_number=plate_number).first()
     

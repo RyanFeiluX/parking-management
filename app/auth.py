@@ -2,11 +2,37 @@ from datetime import datetime, timedelta
 from typing import Optional, Dict
 import hashlib
 import hmac
+import secrets
 from itsdangerous import URLSafeTimedSerializer
 from fastapi import Request, HTTPException, status
 from fastapi.responses import RedirectResponse
 
-serializer = URLSafeTimedSerializer("parking_secret_key")
+from ._path import get_user_data_dir, ensure_user_data_dir
+
+
+def _load_or_create_secret_key() -> str:
+    """Load the persistent signing key from the user data directory.
+
+    Generates a random 64-char hex key on first launch and persists it
+    so that existing sessions stay valid across restarts.
+    """
+    key_path = get_user_data_dir() / "secret.key"
+    if key_path.exists():
+        try:
+            return key_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            pass
+    ensure_user_data_dir()
+    key = secrets.token_hex(32)
+    try:
+        key_path.write_text(key, encoding="utf-8")
+    except OSError:
+        # Fall back to an in-memory key if the directory is not writable.
+        print("[auth] WARNING: cannot persist secret.key, using ephemeral key")
+    return key
+
+
+serializer = URLSafeTimedSerializer(_load_or_create_secret_key())
 
 def verify_password(plain_password: str, hashed_password: str) -> bool:
     if not plain_password or not hashed_password:
