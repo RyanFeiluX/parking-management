@@ -5,7 +5,7 @@ from datetime import datetime
 
 from ..models import Resident, Vehicle, PaymentRecord, Invoice, OperationLog, BillingStrategy
 from ..deps import require_role, require_login
-from ..utils import generate_room_number, get_area_options, resolve_resident_strategy_id, get_resident_max_vehicles
+from ..utils import generate_room_number, get_area_options, resolve_resident_strategy_id, get_resident_max_vehicles, count_effective_vehicles
 from ..jinja import templates
 
 router = APIRouter()
@@ -28,13 +28,20 @@ def calculate_payment_status(vehicle, db):
     return get_vehicle_payment_status(vehicle, db)
 
 def build_resident_list_context(db):
-    """Build the resident list rows with vehicle/expired counts."""
+    """Build the resident list rows with vehicle/expired counts.
+
+    Vehicle counts only include currently-effective vehicles (validity in
+    生效/挂起). History rows (换出/退出) stay linked to the resident for
+    traceability but are excluded from both counts and expired buckets.
+    """
     residents = db.query(Resident).all()
     resident_data = []
     for r in residents:
-        vehicle_count = len(r.vehicles)
+        vehicle_count = count_effective_vehicles(db, r.id)
         expired_count = 0
         for v in r.vehicles:
+            if v.validity not in ("生效", "挂起"):
+                continue
             status = calculate_payment_status(v, db)
             if status["status"] == "过期":
                 expired_count += 1
@@ -49,12 +56,29 @@ def build_resident_list_context(db):
 def build_resident_detail_context(resident, db, request, user, extra=None):
     """Build the common template context for the resident detail page.
 
-    Packages vehicles_with_status, max_sort_order and next_sort_order along
-    with the standard fields. Callers can inject page-specific keys via
-    ``extra`` (e.g. "error", "success", "resident_invoices").
+    Packages vehicles_with_status, history_vehicles, max_sort_order and
+    next_sort_order along with the standard fields. Callers can inject
+    page-specific keys via ``extra`` (e.g. "error", "success",
+    "resident_invoices").
     """
     vehicles_with_status = []
+    history_vehicles = []
     for vehicle in resident.vehicles:
+        # History rows (换出/退出) go to a separate block for traceability.
+        if vehicle.validity in ("换出", "退出"):
+            new_plate = None
+            if vehicle.replacement_vehicle_id:
+                new_v = db.query(Vehicle).filter_by(id=vehicle.replacement_vehicle_id).first()
+                if new_v:
+                    new_plate = new_v.plate_number
+            history_vehicles.append({
+                "vehicle": vehicle,
+                "reason": "换出" if vehicle.validity == "换出" else "退出",
+                "exited_at": vehicle.replaced_out_at.strftime("%Y-%m-%d") if vehicle.replaced_out_at else None,
+                "new_plate": new_plate,
+            })
+            continue
+
         status = calculate_payment_status(vehicle, db)
         latest_payment = vehicle.payments[0] if vehicle.payments else None
 
@@ -97,6 +121,7 @@ def build_resident_detail_context(resident, db, request, user, extra=None):
         "current_user": user,
         "resident": resident,
         "vehicles": vehicles_with_status,
+        "history_vehicles": history_vehicles,
         "max_sort_order": max_sort_order,
         "next_sort_order": next_sort_order,
         "resident_strategy": resident_strategy,
@@ -126,14 +151,16 @@ async def list_residents(request: Request, user: dict = Depends(require_login)):
         query = query.filter(
             ~((Resident.is_special == True) & (Resident.status == "失效"))
         )
-    
+
     residents = query.all()
-    
+
     resident_data = []
     for r in residents:
-        vehicle_count = len(r.vehicles)
+        vehicle_count = count_effective_vehicles(db, r.id)
         expired_count = 0
         for v in r.vehicles:
+            if v.validity not in ("生效", "挂起"):
+                continue
             status = calculate_payment_status(v, db)
             if status["status"] == "过期":
                 expired_count += 1

@@ -3,7 +3,7 @@ from sqlalchemy import text
 from .models import SystemSetting
 from .database import SessionLocal
 
-SCHEMA_VERSION = 12
+SCHEMA_VERSION = 13
 
 def run_v3(engine):
     """新增收据日期和收据编号字段"""
@@ -162,6 +162,31 @@ def run_v12(engine):
         conn.execute(text(f"UPDATE residents SET strategy_id = {default_id} WHERE strategy_id IS NULL"))
         conn.commit()
 
+def run_v13(engine):
+    """Rename vehicles.status → vehicles.validity and backfill its values.
+
+    Old values (正常/停用) map to new values (生效/挂起). Rely on SQLite
+    ALTER TABLE RENAME COLUMN; fall back to ADD COLUMN when the source
+    column is already missing.
+    """
+    with engine.connect() as conn:
+        cursor = conn.execute(text("PRAGMA table_info(vehicles)"))
+        cols = {row[1] for row in cursor.fetchall()}
+
+        if "validity" not in cols and "status" in cols:
+            try:
+                conn.execute(text("ALTER TABLE vehicles RENAME COLUMN status TO validity"))
+            except Exception:
+                # Older SQLite without RENAME COLUMN support.
+                conn.execute(text("ALTER TABLE vehicles ADD COLUMN validity VARCHAR(10) NOT NULL DEFAULT '生效'"))
+                conn.execute(text("UPDATE vehicles SET validity = status"))
+        elif "validity" not in cols:
+            conn.execute(text("ALTER TABLE vehicles ADD COLUMN validity VARCHAR(10) NOT NULL DEFAULT '生效'"))
+
+        conn.execute(text("UPDATE vehicles SET validity='生效' WHERE validity='正常' OR validity IS NULL"))
+        conn.execute(text("UPDATE vehicles SET validity='挂起' WHERE validity='停用'"))
+        conn.commit()
+
 MIGRATIONS = {
     3: ("新增 receipt_date 和 receipt_number 字段", run_v3),
     4: ("将 paid_at 重命名为 paid_on", run_v4),
@@ -173,6 +198,7 @@ MIGRATIONS = {
     10: ("车辆表新增替换字段", run_v10),
     11: ("住户表新增特殊户号字段", run_v11),
     12: ("计费策略管理（billing_strategies 表 + 回填 strategy_id）", run_v12),
+    13: ("vehicles.status 改名 vehicles.validity 并回填取值", run_v13),
 }
 
 def get_current_version(db):

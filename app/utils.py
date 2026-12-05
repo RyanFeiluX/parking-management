@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 from sqlalchemy import exists
 import json
 
-from .models import FeeTier, DiscountPolicy, SystemSetting, PaymentRecord, VehiclePause, BillingStrategy
+from .models import FeeTier, DiscountPolicy, SystemSetting, PaymentRecord, VehiclePause, BillingStrategy, Vehicle
 
 def get_system_setting(db: Session, key: str, default: str = "") -> str:
     setting = db.query(SystemSetting).filter_by(key=key).first()
@@ -38,6 +38,25 @@ def get_resident_max_vehicles(resident, db: Session) -> int:
     s = db.query(BillingStrategy).filter_by(id=sid).first()
     return s.max_vehicles if s and s.max_vehicles else 8
 
+def is_effective_vehicle(vehicle) -> bool:
+    """Whether the vehicle is currently registered and used for billing.
+
+    History rows (validity in ('换出','退出')) remain linked to the original
+    resident for traceability but must be excluded from counts and queries.
+    """
+    if vehicle is None:
+        return False
+    return vehicle.resident_id is not None and vehicle.validity in ("生效", "挂起")
+
+def count_effective_vehicles(db: Session, resident_id: int) -> int:
+    """Count currently-effective vehicles under a resident (excludes history)."""
+    if resident_id is None:
+        return 0
+    return db.query(Vehicle).filter(
+        Vehicle.resident_id == resident_id,
+        Vehicle.validity.in_(("生效", "挂起")),
+    ).count()
+
 def build_contract_remark(vehicle) -> str:
     """Build the default payment remark for a contract vehicle."""
     return f"第{vehicle.sort_order}辆合约车"
@@ -45,6 +64,17 @@ def build_contract_remark(vehicle) -> str:
 def get_vehicle_payment_status(vehicle, db):
     grace_days = int(get_system_setting(db, "grace_period_days", "15"))
     today = date.today()
+
+    # History vehicles (replaced-out or voluntarily exited) stay linked to the
+    # original resident for traceability but must never be billed as active.
+    if vehicle.validity in ("换出", "退出"):
+        detail = "已换出合约" if vehicle.validity == "换出" else "已退出合约"
+        return {
+            "status": "临时",
+            "status_start": None,
+            "status_end": None,
+            "detail": detail,
+        }
 
     # 检查今天是否在暂停区间内（排除已被后续缴费填补的暂停）
     pause = db.query(VehiclePause).filter(

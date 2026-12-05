@@ -43,11 +43,15 @@
                         </select>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">状态</label>
-                        <select name="status" class="form-control">
-                            <option value="正常" {% if vehicle.status == '正常' %}selected{% endif %}>正常</option>
-                            <option value="停用" {% if vehicle.status == '停用' %}selected{% endif %}>停用</option>
+                        <label class="form-label">有效性</label>
+                        {% if vehicle.validity in ('换出', '退出') %}
+                        <input type="text" class="form-control" value="{{ vehicle.validity }}（历史车辆，不可编辑）" disabled>
+                        {% else %}
+                        <select name="validity" class="form-control">
+                            <option value="生效" {% if vehicle.validity == '生效' %}selected{% endif %}>生效</option>
+                            <option value="挂起" {% if vehicle.validity == '挂起' %}selected{% endif %}>挂起</option>
                         </select>
+                        {% endif %}
                     </div>
                     <div class="mb-3">
                         <label class="form-label">备注</label>

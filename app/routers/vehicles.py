@@ -5,7 +5,7 @@ from datetime import datetime, date
 
 from ..models import Vehicle, Resident, VehiclePause, Invoice, PaymentRecord, OperationLog
 from ..deps import require_role, require_login
-from ..utils import validate_plate_number, get_resident_max_vehicles
+from ..utils import validate_plate_number, get_resident_max_vehicles, count_effective_vehicles
 from ..jinja import templates
 from .residents import build_resident_detail_context, build_resident_list_context
 
@@ -53,8 +53,11 @@ async def add_vehicle(request: Request, resident_id: int, user: dict = Depends(r
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "住户不存在"})
     
     # Vehicle count limit comes from the resident's bound billing strategy.
+    # Only currently-effective vehicles count toward the cap; history rows
+    # (换出/退出) stay linked to the resident for traceability but are not
+    # considered when validating the cap.
     max_vehicles = get_resident_max_vehicles(resident, db)
-    current_count = db.query(Vehicle).filter_by(resident_id=resident_id).count()
+    current_count = count_effective_vehicles(db, resident_id)
     if current_count >= max_vehicles:
         return templates.TemplateResponse("residents/detail.html",
             build_resident_detail_context(resident, db, request, user, extra={"error": f"最多只能添加{max_vehicles}辆车（当前策略上限）"}))
@@ -198,16 +201,24 @@ async def edit_vehicle(request: Request, vehicle_id: int, user: dict = Depends(r
     brand = form_data.get("brand")
     color = form_data.get("color")
     vehicle_type = form_data.get("vehicle_type")
-    status = form_data.get("status")
+    validity = form_data.get("validity")
     remark = form_data.get("remark", "").strip() or None
     is_garage = form_data.get("is_garage") == "on"
     garage_number = form_data.get("garage_number", "").strip() or None
     garage_valid_until_str = form_data.get("garage_valid_until")
-    
+
     db = request.state.db
     vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
     if not vehicle:
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "车辆不存在"})
+
+    # History rows (换出/退出) cannot be edited back into an active state via
+    # this form; use the resident detail page's history card instead.
+    if vehicle.validity in ("换出", "退出"):
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "历史车辆不允许编辑，请在住户详情页历史区块操作"})
+
+    if validity not in ("生效", "挂起"):
+        validity = "生效"
     
     # 检查车库编号唯一性（排除自己）
     if garage_number:
@@ -274,7 +285,7 @@ async def edit_vehicle(request: Request, vehicle_id: int, user: dict = Depends(r
     vehicle.brand = brand
     vehicle.color = color
     vehicle.vehicle_type = vehicle_type
-    vehicle.status = status
+    vehicle.validity = validity
     vehicle.remark = remark
     vehicle.is_garage = is_garage
     vehicle.garage_number = garage_number if is_garage else None
@@ -294,23 +305,38 @@ async def delete_vehicle(request: Request, vehicle_id: int, user: dict = Depends
     vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
     if not vehicle:
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "车辆不存在"})
-    
+
+    # Hard-delete is only allowed for history rows, and only for super_admin.
+    # Active / suspended rows must go through the "退出" flow so payment
+    # history stays traceable; non-super-admin admins cannot purge history.
+    if user["role"] != "super_admin":
+        resident = vehicle.resident
+        return templates.TemplateResponse("residents/detail.html",
+            build_resident_detail_context(resident, db, request, user,
+                extra={"error": "仅超级管理员可彻底删除历史车辆"}))
+
+    if vehicle.validity not in ("换出", "退出"):
+        resident = vehicle.resident
+        return templates.TemplateResponse("residents/detail.html",
+            build_resident_detail_context(resident, db, request, user,
+                extra={"error": "当前车辆仍在合约中，请先执行「退出」再彻底删除"}))
+
     resident = vehicle.resident
     target_name = f"车辆 {vehicle.plate_number}"
-    
+
     db.query(VehiclePause).filter_by(vehicle_id=vehicle_id).delete()
     db.query(PaymentRecord).filter_by(vehicle_id=vehicle_id).delete()
     db.delete(vehicle)
-    
+
     # Intentionally NOT re-indexing remaining vehicle sort_order numbers,
     # because sort_order represents a stable business vehicle number (e.g. the
     # 5th car of the household), not a 1..N display sequential index. Display
     # ordering is handled by loop.index in the template.
     db.commit()
-    
+
     client_host = request.client.host if request.client else "unknown"
-    log_operation(db, user["user_id"], "delete_vehicle", target_name, f"从住户 {resident.room_number} 删除车辆", client_host)
-    
+    log_operation(db, user["user_id"], "delete_vehicle", target_name, f"彻底删除历史车辆", client_host)
+
     return templates.TemplateResponse("residents/detail.html",
         build_resident_detail_context(resident, db, request, user))
 
@@ -374,7 +400,7 @@ async def move_down(request: Request, vehicle_id: int, user: dict = Depends(requ
 
 @router.post("/{vehicle_id}/replace")
 async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depends(require_role("admin", "super_admin"))):
-    """替换车辆：新建一辆车占用原车辆编号位置，原车变为未登记访客车辆"""
+    """替换车辆：新建一辆车占用原车辆编号位置，旧车变为历史记录（validity='换出'）"""
     db = request.state.db
     old_vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
     if not old_vehicle or old_vehicle.resident_id is None:
@@ -388,11 +414,11 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
         return templates.TemplateResponse("residents/detail.html",
             build_resident_detail_context(resident, db, request, user, extra={"error": msg}))
 
-    # 新车牌若存在于数据库：
-    # - 当前归属某住户（生效车辆）→ 拒绝
-    # - 未登记访客车（resident_id 为空，含被替换出的历史车）→ 允许，下面接管
+    # 新车牌若已存在：
+    # - 生效中（resident_id 非空且 validity in 生效/挂起）→ 拒绝
+    # - 历史车辆（validity in 换出/退出）或未登记访客（resident_id 空）→ 允许接管
     existing = db.query(Vehicle).filter_by(plate_number=new_plate).first()
-    if existing and existing.resident_id is not None:
+    if existing and existing.resident_id is not None and existing.validity in ("生效", "挂起"):
         return templates.TemplateResponse("residents/detail.html",
             build_resident_detail_context(resident, db, request, user,
                 extra={"error": "车牌号已存在（当前为生效车辆）"}))
@@ -403,13 +429,14 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     remark = (form_data.get("remark") or "").strip() or None
 
     if existing:
-        # 接管未登记访客记录：保留缴费历史，绑定到新住户并标记替换入时间
+        # 接管历史/未登记访客记录：保留缴费历史，绑定到新住户并标记替换入时间
         new_vehicle = existing
         new_vehicle.resident_id = resident.id
         new_vehicle.sort_order = old_vehicle.sort_order  # 继承车辆编号
         new_vehicle.replaced_in_at = datetime.now()  # 本次替换入时间
         new_vehicle.replaced_out_at = None  # 恢复生效，清除历史替换出标记
-        new_vehicle.replacement_vehicle_id = None  # 不再是"被替换出的旧车"
+        new_vehicle.replacement_vehicle_id = None
+        new_vehicle.validity = "生效"
         if brand:
             new_vehicle.brand = brand  # 表单优先，未填保留原值
         if color:
@@ -435,13 +462,14 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
             garage_valid_until=old_vehicle.garage_valid_until,
             remark=remark,
             replaced_in_at=datetime.now(),  # 替换入时间
+            validity="生效",
         )
         db.add(new_vehicle)
 
     db.flush()  # 获得新车辆 id（接管时即访客记录 id）
 
-    # 旧车：变为未登记访客车辆，记录替换出时间与新车关联，清空车库属性
-    old_vehicle.resident_id = None
+    # 旧车：转为历史（validity='换出'），保留原 resident_id 用于追溯，记录替换出时间与新车关联
+    old_vehicle.validity = "换出"
     old_vehicle.replaced_out_at = datetime.now()
     old_vehicle.replacement_vehicle_id = new_vehicle.id
     old_vehicle.is_garage = False
@@ -457,6 +485,36 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
 
     return templates.TemplateResponse("residents/detail.html",
         build_resident_detail_context(resident, db, request, user, extra={"success": "车辆替换成功"}))
+
+@router.post("/{vehicle_id}/exit")
+async def exit_vehicle(request: Request, vehicle_id: int, user: dict = Depends(require_role("admin", "super_admin"))):
+    """主动退出合约：把当前生效/挂起车转为历史（validity='退出'），保留缴费历史。"""
+    db = request.state.db
+    vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
+    if not vehicle or vehicle.resident_id is None:
+        return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": build_resident_list_context(db), "error": "车辆不存在或已不在住户名下"})
+
+    if vehicle.validity in ("换出", "退出"):
+        resident = vehicle.resident
+        return templates.TemplateResponse("residents/detail.html",
+            build_resident_detail_context(resident, db, request, user,
+                extra={"error": "该车已是历史车辆，无需重复退出"}))
+
+    resident = vehicle.resident
+    vehicle.validity = "退出"
+    vehicle.replaced_out_at = datetime.now()
+    vehicle.is_garage = False
+    vehicle.garage_number = None
+    vehicle.garage_valid_until = None
+    db.commit()
+
+    client_host = request.client.host if request.client else "unknown"
+    log_operation(db, user["user_id"], "exit_vehicle",
+                  f"车辆 {vehicle.plate_number}",
+                  f"住户 {resident.room_number} 车辆退出合约", client_host)
+
+    return templates.TemplateResponse("residents/detail.html",
+        build_resident_detail_context(resident, db, request, user, extra={"success": "已退出合约，车辆转入历史区块"}))
 
 @router.get("/status")
 async def vehicle_status(request: Request, user: dict = Depends(require_login)):

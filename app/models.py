@@ -65,7 +65,12 @@ class Vehicle(Base):
     color = Column(String(20))
     vehicle_type = Column(String(20), default="小车")
     sort_order = Column(Integer, nullable=False, default=1)
-    status = Column(String(10), default="正常")
+    # Contract-side validity of a vehicle row:
+    #   生效  - currently registered under a resident and used for billing
+    #   挂起  - contract paused mid-term, still counts toward the resident cap
+    #   换出  - replaced-out old plate, still linked to original resident (history only)
+    #   退出  - voluntarily exited contract, still linked to original resident (history only)
+    validity = Column(String(10), default="生效", nullable=False)
     resident_id = Column(Integer, ForeignKey("residents.id"), nullable=True)
     # 车库属性
     is_garage = Column(Boolean, default=False)  # 是否车库车
