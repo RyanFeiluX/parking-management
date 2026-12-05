@@ -543,6 +543,7 @@ async def cancel_invoice(request: Request, invoice_id: int, user: dict = Depends
         })
 
     invoice.status = InvoiceStatus.CANCELLED
+    invoice.cancelled_at = datetime.now()
     db.commit()
 
     client_host = request.client.host if request.client else "unknown"

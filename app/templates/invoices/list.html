@@ -163,7 +163,12 @@
                                     {% endif %}
                                 </span>
                                 {% else %}
-                                <span class="text-muted small">{{ item.invoice.status|status_label }}</span>
+                                <span class="text-muted small">
+                                    {{ item.invoice.status|status_label }}
+                                    {% if item.invoice.cancelled_at %}
+                                    <br>{{ item.invoice.cancelled_at.strftime('%Y-%m-%d %H:%M') }} 取消
+                                    {% endif %}
+                                </span>
                                 {% endif %}
                             </td>
                         </tr>
