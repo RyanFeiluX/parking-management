@@ -4,7 +4,56 @@
 {% block header %}临时停车费率规则{% endblock %}
 
 {% block content %}
-<div id="page-data" {% if success %}data-success="{{ success }}"{% endif %}></div>
+<style>
+    /* Tighten vertical rhythm inside the temp-rules card body only. */
+    /* Field strip: each label+input is one indivisible unit.
+       The first three share a row; the fourth wraps to its own line and,
+       because the strip is left-aligned, starts at the same left edge
+       as the first field. */
+    #tempRulesCard .temp-fields {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        column-gap: 1.5rem;
+        row-gap: 0.5rem;
+        margin-bottom: 0.5rem;
+    }
+    /* Indivisible label+input pair: never broken internally. */
+    #tempRulesCard .temp-field {
+        display: flex;
+        align-items: center;
+        white-space: nowrap;
+    }
+    #tempRulesCard .temp-field label {
+        margin-bottom: 0;
+        padding-right: 0.5rem;
+        text-align: right;
+    }
+    #tempRulesCard .temp-field > div {
+        flex: 0 0 8rem;
+        width: 8rem;
+    }
+    #tempRulesCard .temp-field .form-control { width: 100%; }
+    /* Halve the input width of the first two number inputs. */
+    #tempRulesCard .temp-field:nth-child(1) > div,
+    #tempRulesCard .temp-field:nth-child(2) > div {
+        flex-basis: 4rem;
+        width: 4rem;
+    }
+    /* The fourth field always occupies its own line, regardless of width. */
+    #tempRulesCard .temp-field:nth-child(4) {
+        flex-basis: 100%;
+        width: 100%;
+    }
+    #tempRulesCard .card-body > form > .mb-3 { margin-bottom: 0.5rem !important; }
+    #tempRulesCard .card-body .form-control { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+    /* Reduce horizontal inner padding (text-to-border) inside the four top-level inputs. */
+    #tempRulesCard .temp-field .form-control { padding-left: 0.25rem; padding-right: 0.25rem; }
+    #tempRulesCard .card-body .table { margin-bottom: 0; }
+    #tempRulesCard .card-body .table td,
+    #tempRulesCard .card-body .table th { padding-top: 0.25rem; padding-bottom: 0.25rem; }
+</style>
+<div id="page-data" {% if success %}data-success="{{ success }}"{% endif %}{% if error %}data-error="{{ error }}"{% endif %}></div>
 <div class="row">
     <div class="col-md-10">
         <!-- 分页导航 -->
@@ -26,94 +75,111 @@
             </li>
         </ul>
         
-        <div class="card">
+        <div class="card" id="tempRulesCard">
             <div class="card-header">临时停车费率规则</div>
             <div class="card-body">
                 <form method="post" action="/settings/save-temp-rules">
-                    <div class="row mb-3 align-items-center">
-                        <label class="col-sm-4 col-form-label">免费停放时长（分钟）</label>
-                        <div class="col-sm-8">
-                            <input type="number" name="free_minutes" class="form-control" value="{{ temp_rules.free_minutes }}">
+                    <!--
+                      The four top-level fields are indivisible label+input units.
+                      They flow into a wrapping flex strip: the first three share
+                      one row, the fourth wraps below and aligns to the same left
+                      edge because the strip is left-aligned.
+                    -->
+                    <div class="temp-fields">
+                        <div class="temp-field">
+                            <label>免费停放时长（分钟）</label>
+                            <div><input type="number" name="free_minutes" class="form-control" value="{{ temp_rules.free_minutes }}"></div>
+                        </div>
+                        <div class="temp-field">
+                            <label>24小时封顶金额（元，0=不封顶）</label>
+                            <div><input type="number" name="daily_cap" class="form-control" value="{{ temp_rules.daily_cap }}"></div>
+                        </div>
+                        <div class="temp-field">
+                            <label>超24小时处理</label>
+                            <div>
+                                <select name="overflow" class="form-control">
+                                    {% for opt in overflow_options %}
+                                    <option value="{{ opt }}" {% if temp_rules.overflow == opt %}selected{% endif %}>
+                                        {% if opt == 'daily_reset' %}按天重新计费{% else %}继续累加{% endif %}
+                                    </option>
+                                    {% endfor %}
+                                </select>
+                            </div>
+                        </div>
+                        <div class="temp-field">
+                            <label>费率类型</label>
+                            <div>
+                                <select name="rate_type" class="form-control" onchange="toggleRateConfig()">
+                                    <option value="tier" {% if temp_rules.rate_type == 'tier' or not temp_rules.rate_type %}selected{% endif %}>阶梯费率</option>
+                                    <option value="flat" {% if temp_rules.rate_type == 'flat' %}selected{% endif %}>时长费率</option>
+                                </select>
+                            </div>
                         </div>
                     </div>
-                    <div class="row mb-3 align-items-center">
-                        <label class="col-sm-4 col-form-label">24小时封顶金额（元，0=不封顶）</label>
-                        <div class="col-sm-8">
-                            <input type="number" name="daily_cap" class="form-control" value="{{ temp_rules.daily_cap }}">
-                        </div>
-                    </div>
-                    <div class="row mb-3 align-items-center">
-                        <label class="col-sm-4 col-form-label">超24小时处理</label>
-                        <div class="col-sm-8">
-                            <select name="overflow" class="form-control">
-                                {% for opt in overflow_options %}
-                                <option value="{{ opt }}" {% if temp_rules.overflow == opt %}selected{% endif %}>
-                                    {% if opt == 'daily_reset' %}按天重新计费{% else %}继续累加{% endif %}
-                                </option>
-                                {% endfor %}
-                            </select>
-                        </div>
-                    </div>
-                    <div class="row mb-3 align-items-center">
-                        <label class="col-sm-4 col-form-label">费率类型</label>
-                        <div class="col-sm-8">
-                            <select name="rate_type" class="form-control" onchange="toggleRateConfig()">
-                                <option value="tier" {% if temp_rules.rate_type == 'tier' or not temp_rules.rate_type %}selected{% endif %}>阶梯费率</option>
-                                <option value="flat" {% if temp_rules.rate_type == 'flat' %}selected{% endif %}>时长费率</option>
-                            </select>
-                        </div>
-                    </div>
-                    
+
                     <div class="mb-3" id="tier-config" {% if temp_rules.rate_type == 'flat' %}style="display: none;"{% endif %}>
-                        <div class="row mb-2">
-                            <label class="col-sm-4 col-form-label">费率阶梯</label>
+                        <div class="row mb-2 align-items-center">
+                            <label class="col-sm-4 col-form-label mb-0">费率阶梯</label>
+                            <div class="col-sm-8 text-end">
+                                <button type="button" class="btn btn-sm btn-outline-primary" onclick="addTierRow()">+ 新增行</button>
+                            </div>
                         </div>
-                        <table class="table">
+                        <table class="table" id="tierTable">
                             <thead>
                                 <tr>
                                     <th>序号</th>
                                     <th>起始小时</th>
                                     <th>截止小时</th>
                                     <th>费用（元）</th>
+                                    <th style="width:5rem;">操作</th>
                                 </tr>
                             </thead>
-                            <tbody>
+                            <tbody id="tierTbody">
                                 {% for tier in temp_rules.tiers %}
                                 <tr>
-                                    <td>{{ loop.index }}</td>
+                                    <td class="row-index">{{ loop.index }}</td>
                                     <td><input type="number" name="tier_{{ loop.index0 }}_from" class="form-control" value="{{ tier.from_hours }}"></td>
                                     <td><input type="number" name="tier_{{ loop.index0 }}_to" class="form-control" value="{{ tier.to_hours }}"></td>
                                     <td><input type="number" name="tier_{{ loop.index0 }}_fee" class="form-control" value="{{ tier.fee }}"></td>
+                                    <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">删除</button></td>
                                 </tr>
                                 {% endfor %}
                             </tbody>
                         </table>
                     </div>
-                    
+
                     <div class="mb-3" id="flat-config" {% if temp_rules.rate_type != 'flat' %}style="display: none;"{% endif %}>
-                        <div class="row mb-2">
-                            <label class="col-sm-4 col-form-label">时长费率配置</label>
-                        </div>
-                        <div class="row">
-                            <div class="col-md-6">
-                                <div class="row align-items-center">
-                                    <label class="col-sm-6 col-form-label">计费单位（分钟）</label>
-                                    <div class="col-sm-6">
-                                        <input type="number" name="flat_interval" class="form-control" value="{{ temp_rules.flat_interval or 30 }}" min="1" max="1440">
-                                    </div>
-                                </div>
-                                <small class="text-muted">例如：30表示每30分钟计费一次</small>
-                            </div>
-                            <div class="col-md-6">
-                                <div class="row align-items-center">
-                                    <label class="col-sm-6 col-form-label">单位费用（元）</label>
-                                    <div class="col-sm-6">
-                                        <input type="number" name="flat_rate" class="form-control" value="{{ temp_rules.flat_rate or 5.0 }}" step="0.5">
-                                    </div>
-                                </div>
-                                <small class="text-muted">每个计费单位的费用</small>
+                        <div class="row mb-2 align-items-center">
+                            <label class="col-sm-4 col-form-label mb-0">时长费率分段</label>
+                            <div class="col-sm-8 text-end">
+                                <button type="button" class="btn btn-sm btn-outline-primary" onclick="addFlatRow()">+ 新增行</button>
                             </div>
                         </div>
+                        <table class="table" id="flatTable">
+                            <thead>
+                                <tr>
+                                    <th>序号</th>
+                                    <th>起始小时</th>
+                                    <th>截止小时</th>
+                                    <th>计费周期（分钟）</th>
+                                    <th>单位费用（元）</th>
+                                    <th style="width:5rem;">操作</th>
+                                </tr>
+                            </thead>
+                            <tbody id="flatTbody">
+                                {% for ft in temp_rules.flat_tiers %}
+                                <tr>
+                                    <td class="row-index">{{ loop.index }}</td>
+                                    <td><input type="number" name="flat_tier_{{ loop.index0 }}_from" class="form-control" value="{{ ft.from_hours }}"></td>
+                                    <td><input type="number" name="flat_tier_{{ loop.index0 }}_to" class="form-control" value="{{ ft.to_hours }}"></td>
+                                    <td><input type="number" name="flat_tier_{{ loop.index0 }}_period" class="form-control" value="{{ ft.period_minutes }}" min="1" step="1"></td>
+                                    <td><input type="number" name="flat_tier_{{ loop.index0 }}_rate" class="form-control" value="{{ ft.rate }}" step="0.5"></td>
+                                    <td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">删除</button></td>
+                                </tr>
+                                {% endfor %}
+                            </tbody>
+                        </table>
+                        <small class="text-muted">每个分段按"重叠分钟数 ÷ 计费周期 × 单位费用"计算，各分段费用累加</small>
                     </div>
                     
                     <script>
@@ -124,6 +190,61 @@
                             if (typeof checkChanges === 'function') {
                                 checkChanges();
                             }
+                        }
+
+                        // Re-number the leading index cell of every row inside a tbody.
+                        function renumber(tbody) {
+                            tbody.querySelectorAll('tr').forEach(function (tr, idx) {
+                                var cell = tr.querySelector('.row-index');
+                                if (cell) cell.textContent = idx + 1;
+                            });
+                            // Also re-write input names so the server can parse them sequentially.
+                            var prefix = tbody.id === 'tierTbody' ? 'tier' : 'flat_tier';
+                            var suffixes = tbody.id === 'tierTbody'
+                                ? ['_from', '_to', '_fee']
+                                : ['_from', '_to', '_period', '_rate'];
+                            tbody.querySelectorAll('tr').forEach(function (tr, idx) {
+                                tr.querySelectorAll('input').forEach(function (input, k) {
+                                    input.name = prefix + '_' + idx + suffixes[k];
+                                });
+                            });
+                        }
+
+                        function addTierRow() {
+                            var tbody = document.getElementById('tierTbody');
+                            var tr = document.createElement('tr');
+                            tr.innerHTML =
+                                '<td class="row-index"></td>' +
+                                '<td><input type="number" name="tier_X_from" class="form-control"></td>' +
+                                '<td><input type="number" name="tier_X_to" class="form-control"></td>' +
+                                '<td><input type="number" name="tier_X_fee" class="form-control"></td>' +
+                                '<td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">删除</button></td>';
+                            tbody.appendChild(tr);
+                            renumber(tbody);
+                            if (typeof checkChanges === 'function') checkChanges();
+                        }
+
+                        function addFlatRow() {
+                            var tbody = document.getElementById('flatTbody');
+                            var tr = document.createElement('tr');
+                            tr.innerHTML =
+                                '<td class="row-index"></td>' +
+                                '<td><input type="number" name="flat_tier_X_from" class="form-control"></td>' +
+                                '<td><input type="number" name="flat_tier_X_to" class="form-control"></td>' +
+                                '<td><input type="number" name="flat_tier_X_period" class="form-control" min="1" step="1"></td>' +
+                                '<td><input type="number" name="flat_tier_X_rate" class="form-control" step="0.5"></td>' +
+                                '<td><button type="button" class="btn btn-sm btn-outline-danger" onclick="removeRow(this)">删除</button></td>';
+                            tbody.appendChild(tr);
+                            renumber(tbody);
+                            if (typeof checkChanges === 'function') checkChanges();
+                        }
+
+                        function removeRow(btn) {
+                            var tr = btn.closest('tr');
+                            var tbody = tr.parentElement;
+                            tr.remove();
+                            renumber(tbody);
+                            if (typeof checkChanges === 'function') checkChanges();
                         }
                     </script>
                     <button type="submit" class="btn btn-primary" id="saveBtn" disabled>保存规则</button>
@@ -164,11 +285,15 @@
             captureInitialData();
             saveBtn.disabled = true;
             
-            // 显示成功通知
+            // 显示成功/错误通知
             const pageData = document.getElementById('page-data');
             const successMsg = pageData.dataset.success;
             if (successMsg) {
                 showNotification(successMsg);
+            }
+            const errorMsg = pageData.dataset.error;
+            if (errorMsg) {
+                showNotification(errorMsg, 'error');
             }
         });
         

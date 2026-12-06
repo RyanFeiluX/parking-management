@@ -439,15 +439,12 @@ def calculate_temp_parking_fee(minutes: int, db: Session) -> dict:
     try:
         rules = json.loads(rules_str)
     except json.JSONDecodeError:
+        # No hardcoded tier/flat tier segments: the admin must configure them.
         rules = {
             "free_minutes": 30,
             "daily_cap": 20.00,
-            "tiers": [
-                {"from_hours": 0, "to_hours": 1, "fee": 4.0},
-                {"from_hours": 1, "to_hours": 2, "fee": 8.0},
-                {"from_hours": 2, "to_hours": 12, "fee": 12.0},
-                {"from_hours": 12, "to_hours": 24, "fee": 16.0}
-            ],
+            "tiers": [],
+            "flat_tiers": [],
             "overflow": "daily_reset",
             "rate_type": "tier"
         }
@@ -466,8 +463,11 @@ def calculate_temp_parking_fee(minutes: int, db: Session) -> dict:
             "rate_type": rate_type,
             "detail": f"免费停放（{minutes}分钟 ≤ {free_minutes}分钟）"
         }
-    
-    charged_minutes = minutes - free_minutes
+
+    # "Free minutes" is a threshold, not a deduction: once parking exceeds the
+    # free window, the entire duration is charged from minute 0 — we do NOT
+    # subtract free_minutes from the billed duration.
+    charged_minutes = minutes
     hours = charged_minutes / 60.0
     
     if rate_type == "tier":
@@ -496,12 +496,42 @@ def calculate_temp_parking_fee(minutes: int, db: Session) -> dict:
                 tier_details.append(f"{from_h}-{to_h}小时: {tier_fee}元")
                 break
     else:
-        flat_interval = rules.get("flat_interval", 30)
-        flat_rate = rules.get("flat_rate", 5.0)
-        
-        intervals = (charged_minutes + flat_interval - 1) // flat_interval
-        total_fee = intervals * flat_rate
-        tier_details = [f"{intervals} × {flat_interval}分钟 = {total_fee:.2f}元"]
+        # Flat (duration) rate: split the charged duration into the configured
+        # segments. For each segment, compute overlap minutes / cycle * unit fee,
+        # then sum across all segments.
+        flat_tiers = rules.get("flat_tiers", [])
+        # Backward-compat fallback for legacy flat_interval/flat_rate data.
+        if not flat_tiers and "flat_interval" in rules:
+            flat_interval = rules.get("flat_interval", 30)
+            flat_rate = rules.get("flat_rate", 5.0)
+            intervals = (charged_minutes + flat_interval - 1) // flat_interval
+            total_fee = intervals * flat_rate
+            tier_details = [f"{intervals} × {flat_interval}分钟 = {total_fee:.2f}元"]
+        else:
+            flat_tiers.sort(key=lambda x: x["from_hours"])
+            total_fee = 0.0
+            tier_details = []
+            charged_minutes_total = charged_minutes
+            charged_hours = charged_minutes_total / 60.0
+            for ft in flat_tiers:
+                from_h = ft["from_hours"]
+                to_h = ft["to_hours"]
+                period_min = ft["period_minutes"]
+                unit_rate = ft["rate"]
+                # Overlap hours between [0, charged_hours] and [from_h, to_h].
+                overlap_start = max(0.0, from_h)
+                overlap_end = min(charged_hours, to_h)
+                if overlap_end <= overlap_start:
+                    continue
+                overlap_minutes = (overlap_end - overlap_start) * 60.0
+                cycles = int(overlap_minutes // period_min)
+                if cycles <= 0:
+                    continue
+                seg_fee = cycles * unit_rate
+                total_fee += seg_fee
+                tier_details.append(
+                    f"{from_h}-{to_h}小时: {overlap_minutes:.0f}分钟 ÷ {period_min}分钟 × {unit_rate}元 = {seg_fee:.2f}元"
+                )
     
     if daily_cap > 0 and total_fee > daily_cap:
         total_fee = daily_cap

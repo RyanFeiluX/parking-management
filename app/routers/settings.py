@@ -77,12 +77,18 @@ async def basic_settings_page(request: Request, user: dict = Depends(require_rol
 async def temp_rules_page(request: Request, user: dict = Depends(require_role("super_admin"))):
     db = request.state.db
     
-    temp_rules = get_or_create_setting(db, "temp_parking_rules", '{"free_minutes": 30, "daily_cap": 20.00, "tiers": [{"from_hours": 0, "to_hours": 1, "fee": 0}, {"from_hours": 1, "to_hours": 2, "fee": 5}, {"from_hours": 2, "to_hours": 12, "fee": 10}, {"from_hours": 12, "to_hours": 24, "fee": 20}], "overflow": "daily_reset"}', "临时停车费率规则")
+    # Default seed only carries scalar fields; the two segment tables
+    # (tiers / flat_tiers) are intentionally left empty so the admin fills them.
+    temp_rules = get_or_create_setting(db, "temp_parking_rules", '{"free_minutes": 30, "daily_cap": 20.00, "tiers": [], "flat_tiers": [], "overflow": "daily_reset", "rate_type": "tier"}', "临时停车费率规则")
     
     try:
         rules_data = json.loads(temp_rules.value)
     except json.JSONDecodeError:
-        rules_data = {"free_minutes": 30, "daily_cap": 20.00, "tiers": [], "overflow": "daily_reset"}
+        rules_data = {"free_minutes": 30, "daily_cap": 20.00, "tiers": [], "flat_tiers": [], "overflow": "daily_reset", "rate_type": "tier"}
+
+    # Normalize missing keys so the template can iterate safely.
+    rules_data.setdefault("tiers", [])
+    rules_data.setdefault("flat_tiers", [])
     
     return templates.TemplateResponse("settings/temp-rules.html", {
         "request": request,
@@ -292,8 +298,68 @@ async def save_temp_rules(request: Request, user: dict = Depends(require_role("s
             i += 1
         rules["tiers"] = tiers
     else:
-        rules["flat_interval"] = int(form_data.get("flat_interval", 30))
-        rules["flat_rate"] = float(form_data.get("flat_rate", 5.0))
+        # Flat (duration) rate: configured as a table of segments.
+        # Each segment has from/to hours, a billing cycle in minutes, and a
+        # per-cycle unit fee. Boundaries must be integer multiples of the cycle.
+        flat_tiers = []
+        j = 0
+        while True:
+            ft_from = form_data.get(f"flat_tier_{j}_from")
+            ft_to = form_data.get(f"flat_tier_{j}_to")
+            ft_period = form_data.get(f"flat_tier_{j}_period")
+            ft_rate = form_data.get(f"flat_tier_{j}_rate")
+            if not ft_from or not ft_to or not ft_period or not ft_rate:
+                break
+            row = {
+                "from_hours": ft_from,
+                "to_hours": ft_to,
+                "period_minutes": ft_period,
+                "rate": ft_rate
+            }
+            try:
+                ft_from_h = int(ft_from)
+                ft_to_h = int(ft_to)
+                ft_period_min = int(ft_period)
+                ft_rate_val = float(ft_rate)
+            except (TypeError, ValueError):
+                flat_tiers.append(row)
+                return templates.TemplateResponse("settings/temp-rules.html", {
+                    "request": request,
+                    "current_user": user,
+                    "temp_rules": {**rules, "flat_tiers": flat_tiers},
+                    "overflow_options": ["daily_reset", "continue"],
+                    "success": None,
+                    "error": f"时长费率第 {j + 1} 行的数值格式无效"
+                })
+            if ft_period_min <= 0:
+                flat_tiers.append(row)
+                return templates.TemplateResponse("settings/temp-rules.html", {
+                    "request": request,
+                    "current_user": user,
+                    "temp_rules": {**rules, "flat_tiers": flat_tiers},
+                    "overflow_options": ["daily_reset", "continue"],
+                    "success": None,
+                    "error": f"时长费率第 {j + 1} 行的计费周期必须为正整数（分钟）"
+                })
+            # Boundaries must align to an integer number of billing cycles.
+            if (ft_from_h * 60) % ft_period_min != 0 or (ft_to_h * 60) % ft_period_min != 0:
+                flat_tiers.append(row)
+                return templates.TemplateResponse("settings/temp-rules.html", {
+                    "request": request,
+                    "current_user": user,
+                    "temp_rules": {**rules, "flat_tiers": flat_tiers},
+                    "overflow_options": ["daily_reset", "continue"],
+                    "success": None,
+                    "error": f"时长费率第 {j + 1} 行的起始/截止小时必须是计费周期（{ft_period_min}分钟）的整数倍"
+                })
+            flat_tiers.append({
+                "from_hours": ft_from_h,
+                "to_hours": ft_to_h,
+                "period_minutes": ft_period_min,
+                "rate": ft_rate_val
+            })
+            j += 1
+        rules["flat_tiers"] = flat_tiers
         rules["tiers"] = []
     
     db = request.state.db
