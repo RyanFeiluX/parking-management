@@ -15,6 +15,7 @@
     .table-invoice .col-email { min-width: 4ch; word-break: break-word; white-space: normal; }
     .table-invoice .col-phone { min-width: 4ch; max-width: 12ch; white-space: normal; overflow-wrap: break-word; }
     .table-invoice .btn-reverse { padding-top: 0.05rem; padding-bottom: 0.05rem; line-height: 1.1; }
+    .table-invoice .font-sm-cell { font-size: 0.72rem; }
     .filter-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
     .filter-col-status { flex: 0 0 11%; }
     .filter-col-type { flex: 0 0 10%; }
@@ -65,6 +66,7 @@
                             <button type="submit" class="btn btn-primary btn-sm">筛选</button>
                             <a href="/invoices" class="btn btn-outline-secondary btn-sm">重置</a>
                             <a href="/invoices/export?status={{ status_filter }}&invoice_type={{ invoice_type_filter }}&plate_number={{ plate_number }}&start_date={{ start_date }}&end_date={{ end_date }}" class="btn btn-success btn-sm">导出</a>
+                            <span class="text-muted small ms-2">共 {{ invoices|length }} 条</span>
                         </div>
                     </div>
                 </form>
@@ -91,10 +93,10 @@
                     <tbody>
                         {% for item in invoices %}
                         <tr class="{{ item.invoice.status|status_row_class }}">
-                            <td>{{ item.invoice.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
-                            <td>{{ item.plates | join('、') if item.plates else '-' }}</td>
-                            <td>{{ item.resident.room_number if item.resident else '-' }}</td>
-                            <td>
+                            <td class="font-sm-cell">{{ item.invoice.created_at.strftime('%Y-%m-%d %H:%M') }}</td>
+                            <td class="font-sm-cell">{{ item.plates | join('、') if item.plates else '-' }}</td>
+                            <td class="font-sm-cell">{{ item.resident.room_number if item.resident else '-' }}</td>
+                            <td class="font-sm-cell">
                                 {% if item.payments and item.payments|length > 1 %}
                                 <span class="badge bg-primary rounded-pill" title="{{ item.payments|length }} 笔缴费合并">{{ item.payments|length }}笔合并</span>
                                 <br>
@@ -110,9 +112,9 @@
                                 -
                                 {% endif %}
                             </td>
-                            <td class="col-title">{{ item.invoice.title }}</td>
-                            <td class="col-tax-id">{{ item.invoice.tax_id or '-' }}</td>
-                            <td class="col-invoice-no">
+                            <td class="col-title font-sm-cell">{{ item.invoice.title }}</td>
+                            <td class="col-tax-id font-sm-cell">{{ item.invoice.tax_id or '-' }}</td>
+                            <td class="col-invoice-no font-sm-cell">
                                 {% if item.invoice.status is invoice_status 'REVERSED' %}
                                 <span title="红字发票号码：{{ item.invoice.red_invoice_number }}{% if item.invoice.cancelled_reason %} | 原因：{{ item.invoice.cancelled_reason }}{% endif %}">
                                     {{ item.invoice.invoice_number or '-' }}
@@ -122,8 +124,8 @@
                                 {{ item.invoice.invoice_number or '-' }}
                                 {% endif %}
                             </td>
-                            <td class="col-phone">{{ item.invoice.phone or '-' }}</td>
-                            <td class="col-email">{{ item.invoice.email or '-' }}</td>
+                            <td class="col-phone font-sm-cell">{{ item.invoice.phone or '-' }}</td>
+                            <td class="col-email font-sm-cell">{{ item.invoice.email or '-' }}</td>
                             <td>
                                 {% if item.invoice.invoice_type == '专票' %}
                                 <span class="badge bg-info">专票</span>
@@ -131,7 +133,7 @@
                                 <span class="badge bg-secondary">普票</span>
                                 {% endif %}
                             </td>
-                            <td>{{ item.invoice.amount }}</td>
+                            <td class="font-sm-cell">{{ item.invoice.amount }}</td>
                             <td>
                                 <span class="{{ item.invoice.status|status_badge }}">{{ item.invoice.status|status_label }}</span>
                             </td>
