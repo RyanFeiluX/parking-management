@@ -7,6 +7,8 @@
 <style>
     .log-table-scroll { max-height: calc(100vh - 280px); overflow-y: auto; }
     .log-table-scroll thead th { position: sticky; top: 0; background: white; z-index: 1; }
+    /* Tighten vertical padding of body rows only; header untouched. */
+    .log-table-scroll tbody td { padding-top: 0.25rem; padding-bottom: 0.25rem; }
 </style>
 <div class="row">
     <div class="col">
