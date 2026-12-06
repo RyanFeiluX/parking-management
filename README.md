@@ -55,7 +55,7 @@ build-installer.bat
 
 | 用户名 | 密码 | 角色 |
 |--------|------|------|
-| admin | password123 | super_admin |
+| sadmin | password123 | super_admin |
 
 ## 功能模块
 

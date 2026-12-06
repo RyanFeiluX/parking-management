@@ -49,7 +49,7 @@ try:
     _db = SessionLocal()
     if _db.query(User).count() == 0:
         admin_user = User(
-            username="admin",
+            username="sadmin",
             display_name="超级管理员",
             password_hash=get_password_hash("password123"),
             role="super_admin",
@@ -59,7 +59,7 @@ try:
         _db.add(admin_user)
         init_default_settings(_db)
         _db.commit()
-        print("[初始化] 默认超级管理员已创建: admin / password123")
+        print("[初始化] 默认超级管理员已创建: sadmin / password123")
     _db.close()
 
     from .routers import users, residents, vehicles, payments, fee_tiers, discounts, stats, logs, settings, api, invoices, billing_strategies

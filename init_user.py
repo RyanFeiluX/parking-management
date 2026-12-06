@@ -3,6 +3,16 @@ from app.models import Base, User, SystemSetting
 from app.auth import get_password_hash
 from datetime import datetime
 
+# Backup init script.
+# Normal startup already bootstraps the default super_admin inside app/main.py
+# (see main.py: `if _db.query(User).count() == 0: ...`). This script is only a
+# manual fallback used when someone wants to (re)seed the database without
+# starting the FastAPI app. The `else` branch below only runs when the users
+# table is completely empty AND this script is executed before the app ever
+# started — after the first app start the users table always has at least one
+# row, so the `user_count > 0` branch (password reset) is the only one reached.
+# Keep values here aligned with the bootstrap in app/main.py.
+
 # Create tables if not exist
 Base.metadata.create_all(bind=engine)
 
@@ -36,8 +46,8 @@ else:
     # Create new user
     print("创建新用户...")
     user = User(
-        username="admin",
-        display_name="管理员",
+        username="sadmin",
+        display_name="超级管理员",
         password_hash=get_password_hash("password123"),
         role="super_admin",
         is_active=True,
@@ -47,7 +57,7 @@ else:
     init_default_settings(db)
     db.commit()
     print("用户创建成功!")
-    print("用户名: admin")
+    print("用户名: sadmin")
     print("密码: password123")
 
 db.close()
