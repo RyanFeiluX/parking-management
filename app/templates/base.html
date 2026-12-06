@@ -116,6 +116,8 @@
                         <li class="nav-item">
                             <a class="nav-link {% if '/settings' in request.url.path %}active{% endif %}" href="/settings">⚙️ 系统设置</a>
                         </li>
+                        {% endif %}
+                        {% if current_user.role in ['admin', 'super_admin'] %}
                         <li class="nav-item">
                             <a class="nav-link {% if '/logs' in request.url.path %}active{% endif %}" href="/logs">📋 系统日志</a>
                         </li>

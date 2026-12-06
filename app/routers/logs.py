@@ -9,7 +9,7 @@ from ..jinja import templates
 router = APIRouter()
 
 @router.get("/")
-async def list_logs(request: Request, user: dict = Depends(require_role("super_admin"))):
+async def list_logs(request: Request, user: dict = Depends(require_role("super_admin", "admin"))):
     db = request.state.db
     
     start_date = request.query_params.get("start_date", "")
