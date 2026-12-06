@@ -262,10 +262,10 @@ async def login(request: Request):
     user = db.query(User).filter_by(username=username).first()
     
     if not user or not verify_password(password, user.password_hash):
-        return templates.TemplateResponse("auth/login.html", {"request": request, "error": "用户名或密码错误"})
+        return templates.TemplateResponse("auth/login.html", {"request": request, "error": "用户名或密码错误", "username": username})
     
     if not user.is_active:
-        return templates.TemplateResponse("auth/login.html", {"request": request, "error": "账号已被停用"})
+        return templates.TemplateResponse("auth/login.html", {"request": request, "error": "账号已被停用", "username": username})
     
     user.last_login = datetime.now()
     db.commit()
