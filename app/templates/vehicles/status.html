@@ -15,6 +15,8 @@
     .status-card { cursor: pointer; transition: outline 0.15s; outline: 2px solid transparent; }
     .status-card:hover { outline: 2px solid rgba(0,0,0,0.3); }
     .status-card.active { outline: 2px solid #000; }
+    .btn-quick-pay { padding-top: 0.05rem; padding-bottom: 0.05rem; line-height: 1.1; }
+    .vehicle-list-scroll tbody td { padding-top: 0.25rem; padding-bottom: 0.25rem; }
 </style>
 <div class="row mb-4">
     <div class="col">
@@ -123,9 +125,9 @@
                             <td>{% if item.has_invoice %}<span class="badge bg-success">已申请</span>{% else %}-{% endif %}</td>
                             <td>
                                 {% if item.vehicle.is_garage %}
-                                <span class="btn btn-sm btn-secondary disabled">快速缴费</span>
+                                <span class="btn btn-sm btn-secondary btn-quick-pay disabled">快速缴费</span>
                                 {% elif item.vehicle.resident %}
-                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary">快速缴费</a>
+                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary btn-quick-pay">快速缴费</a>
                                 {% else %}
                                 -
                                 {% endif %}
@@ -163,7 +165,7 @@
                             <td>{% if item.has_invoice %}<span class="badge bg-success">已申请</span>{% else %}-{% endif %}</td>
                             <td>
                                 {% if item.vehicle.resident %}
-                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary">快速缴费</a>
+                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary btn-quick-pay">快速缴费</a>
                                 {% else %}
                                 -
                                 {% endif %}
@@ -203,7 +205,7 @@
                             <td>{% if item.has_invoice %}<span class="badge bg-success">已申请</span>{% else %}-{% endif %}</td>
                             <td>
                                 {% if item.vehicle.resident %}
-                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary">快速缴费</a>
+                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary btn-quick-pay">快速缴费</a>
                                 {% else %}
                                 -
                                 {% endif %}
@@ -241,9 +243,9 @@
                             <td>{% if item.has_invoice %}<span class="badge bg-success">已申请</span>{% else %}-{% endif %}</td>
                             <td>
                                 {% if item.vehicle.is_garage %}
-                                <span class="btn btn-sm btn-secondary disabled">快速缴费</span>
+                                <span class="btn btn-sm btn-secondary btn-quick-pay disabled">快速缴费</span>
                                 {% elif item.vehicle.resident %}
-                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary">快速缴费</a>
+                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary btn-quick-pay">快速缴费</a>
                                 {% endif %}
                             </td>
                         </tr>
@@ -283,9 +285,9 @@
                             <td>{% if item.has_invoice %}<span class="badge bg-success">已申请</span>{% else %}-{% endif %}</td>
                             <td>
                                 {% if item.vehicle.is_garage %}
-                                <span class="btn btn-sm btn-secondary disabled">快速缴费</span>
+                                <span class="btn btn-sm btn-secondary btn-quick-pay disabled">快速缴费</span>
                                 {% elif item.vehicle.resident %}
-                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary">快速缴费</a>
+                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary btn-quick-pay">快速缴费</a>
                                 {% endif %}
                             </td>
                         </tr>
