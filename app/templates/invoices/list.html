@@ -21,7 +21,10 @@
     .filter-col-type { flex: 0 0 10%; }
     .filter-col-date { flex: 0 0 10.4%; }
     .filter-col-plate { flex: 0 0 12%; }
-    .filter-col-btns { flex: 1; }
+    .filter-col-btns { flex: 0 0 auto; }
+    /* Pin the result count to the far right edge of the filter bar, same row as buttons */
+    .filter-bar .filter-result-count { margin-left: auto; align-self: center; font-size: 0.875rem; color: #6c757d; white-space: nowrap; }
+    .filter-bar .filter-result-count strong { color: #0d6efd; font-weight: 700; margin: 0 2px; }
     .table-scroll { max-height: calc(100vh - 280px); overflow-y: auto; }
     .table-scroll thead th { position: sticky; top: 0; background: white; z-index: 1; }
 </style>
@@ -66,8 +69,8 @@
                             <button type="submit" class="btn btn-primary btn-sm">筛选</button>
                             <a href="/invoices" class="btn btn-outline-secondary btn-sm">重置</a>
                             <a href="/invoices/export?status={{ status_filter }}&invoice_type={{ invoice_type_filter }}&plate_number={{ plate_number }}&start_date={{ start_date }}&end_date={{ end_date }}" class="btn btn-success btn-sm">导出</a>
-                            <span class="text-muted small ms-2">共 {{ invoices|length }} 条</span>
                         </div>
+                        <span class="filter-result-count text-muted">共 <strong>{{ invoices|length }}</strong> 条</span>
                     </div>
                 </form>
 
