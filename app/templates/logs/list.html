@@ -56,7 +56,7 @@
                         {% for item in logs %}
                         <tr>
                             <td>{{ item.log.created_at.strftime('%Y-%m-%d %H:%M:%S') }}</td>
-                            <td>{{ item.user.display_name if item.user else '系统' }}</td>
+                            <td>{{ item.user.username ~ '(' ~ (ROLE_LABELS.get(item.user.role, item.user.role) if item.user else '系统') ~ ')' if item.user else '系统' }}</td>
                             <td>{{ item.log.action_type }}</td>
                             <td>{{ item.log.target }}</td>
                             <td>{{ item.log.detail }}</td>

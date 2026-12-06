@@ -30,3 +30,16 @@ INVOICE_STATUS_CHOICES = [
     (InvoiceStatus.CANCELLED.value, INVOICE_STATUS_LABELS[InvoiceStatus.CANCELLED]),
     (InvoiceStatus.REVERSED.value, INVOICE_STATUS_LABELS[InvoiceStatus.REVERSED]),
 ]
+
+# Role -> Chinese display label. Display name of a user is derived from role only.
+ROLE_LABELS = {
+    "super_admin": "超级管理员",
+    "admin": "管理员",
+    "operator": "操作员",
+}
+
+ROLE_CHOICES = [
+    ("super_admin", ROLE_LABELS["super_admin"]),
+    ("admin", ROLE_LABELS["admin"]),
+    ("operator", ROLE_LABELS["operator"]),
+]

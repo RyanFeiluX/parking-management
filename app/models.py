@@ -31,7 +31,6 @@ class User(Base):
     id = Column(Integer, primary_key=True)
     username = Column(String(50), unique=True, nullable=False)
     password_hash = Column(String(255), nullable=False)
-    display_name = Column(String(100), nullable=False)
     role = Column(String(20), nullable=False, default="operator")
     is_active = Column(Boolean, default=True)
     last_login = Column(DateTime)

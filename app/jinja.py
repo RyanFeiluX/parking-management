@@ -6,7 +6,7 @@ from ._path import get_data_dir
 from .constants import (
     InvoiceStatus, INVOICE_STATUS_LABELS,
     INVOICE_STATUS_BADGES, INVOICE_STATUS_ROW_CLASS,
-    INVOICE_STATUS_CHOICES,
+    INVOICE_STATUS_CHOICES, ROLE_LABELS, ROLE_CHOICES,
 )
 from .utils import build_contract_remark
 
@@ -33,6 +33,8 @@ class _CompatTemplates:
 templates = _CompatTemplates(_templates)
 templates.env.globals["APP_VERSION"] = VERSION
 templates.env.globals["INVOICE_STATUS_CHOICES"] = INVOICE_STATUS_CHOICES
+templates.env.globals["ROLE_LABELS"] = ROLE_LABELS
+templates.env.globals["ROLE_CHOICES"] = ROLE_CHOICES
 templates.env.globals["contract_remark"] = build_contract_remark
 
 def escapejs_filter(value):

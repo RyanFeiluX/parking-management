@@ -3,7 +3,7 @@ from sqlalchemy import text
 from .models import SystemSetting
 from .database import SessionLocal
 
-SCHEMA_VERSION = 13
+SCHEMA_VERSION = 14
 
 def run_v3(engine):
     """新增收据日期和收据编号字段"""
@@ -187,6 +187,24 @@ def run_v13(engine):
         conn.execute(text("UPDATE vehicles SET validity='挂起' WHERE validity='停用'"))
         conn.commit()
 
+def run_v14(engine):
+    """Drop users.display_name column (display name is now derived from role).
+
+    Requires SQLite >= 3.35 for ALTER TABLE DROP COLUMN. On older SQLite the
+    column cannot be removed, so we blank it out as a fallback; the ORM no
+    longer reads or writes it anyway.
+    """
+    with engine.connect() as conn:
+        cursor = conn.execute(text("PRAGMA table_info(users)"))
+        cols = {row[1] for row in cursor.fetchall()}
+        if "display_name" not in cols:
+            return
+        try:
+            conn.execute(text("ALTER TABLE users DROP COLUMN display_name"))
+        except Exception:
+            conn.execute(text("UPDATE users SET display_name = ''"))
+        conn.commit()
+
 MIGRATIONS = {
     3: ("新增 receipt_date 和 receipt_number 字段", run_v3),
     4: ("将 paid_at 重命名为 paid_on", run_v4),
@@ -199,6 +217,7 @@ MIGRATIONS = {
     11: ("住户表新增特殊户号字段", run_v11),
     12: ("计费策略管理（billing_strategies 表 + 回填 strategy_id）", run_v12),
     13: ("vehicles.status 改名 vehicles.validity 并回填取值", run_v13),
+    14: ("移除 users.display_name 列（显示名由角色决定）", run_v14),
 }
 
 def get_current_version(db):

@@ -6,6 +6,7 @@ from ..models import User, OperationLog
 from ..auth import get_password_hash, verify_password
 from ..deps import require_role
 from ..jinja import templates
+from ..constants import ROLE_LABELS, ROLE_CHOICES
 
 router = APIRouter()
 
@@ -30,13 +31,12 @@ async def list_users(request: Request, user: dict = Depends(require_role("super_
 
 @router.get("/add")
 async def add_user_page(request: Request, user: dict = Depends(require_role("super_admin"))):
-    return templates.TemplateResponse("users/form.html", {"request": request, "current_user": user, "roles": ["operator", "admin", "super_admin"]})
+    return templates.TemplateResponse("users/form.html", {"request": request, "current_user": user, "role_choices": ROLE_CHOICES})
 
 @router.post("/add")
 async def add_user(request: Request, user: dict = Depends(require_role("super_admin"))):
     form_data = await request.form()
     username = form_data.get("username")
-    display_name = form_data.get("display_name")
     password = form_data.get("password")
     confirm_password = form_data.get("confirm_password")
     role = form_data.get("role", "operator")
@@ -44,15 +44,14 @@ async def add_user(request: Request, user: dict = Depends(require_role("super_ad
     db = request.state.db
     
     if password != confirm_password:
-        return templates.TemplateResponse("users/form.html", {"request": request, "current_user": user, "roles": ["operator", "admin", "super_admin"], "error": "两次输入的密码不一致"})
+        return templates.TemplateResponse("users/form.html", {"request": request, "current_user": user, "role_choices": ROLE_CHOICES, "error": "两次输入的密码不一致"})
     
     existing = db.query(User).filter_by(username=username).first()
     if existing:
-        return templates.TemplateResponse("users/form.html", {"request": request, "current_user": user, "roles": ["operator", "admin", "super_admin"], "error": "用户名已存在"})
+        return templates.TemplateResponse("users/form.html", {"request": request, "current_user": user, "role_choices": ROLE_CHOICES, "error": "用户名已存在"})
     
     new_user = User(
         username=username,
-        display_name=display_name,
         password_hash=get_password_hash(password),
         role=role
     )
@@ -60,7 +59,7 @@ async def add_user(request: Request, user: dict = Depends(require_role("super_ad
     db.commit()
     
     client_host = request.client.host if request.client else "unknown"
-    log_operation(db, user["user_id"], "create_user", f"用户 {username}", f"创建用户: {display_name} ({role})", client_host)
+    log_operation(db, user["user_id"], "create_user", f"用户 {username}", f"创建用户: {ROLE_LABELS.get(role, role)}", client_host)
     
     return templates.TemplateResponse("users/list.html", {"request": request, "current_user": user, "users": db.query(User).all(), "success": "用户创建成功"})
 
@@ -70,12 +69,11 @@ async def edit_user_page(request: Request, user_id: int, current_user: dict = De
     user = db.query(User).filter_by(id=user_id).first()
     if not user:
         return templates.TemplateResponse("users/list.html", {"request": request, "current_user": current_user, "users": db.query(User).all(), "error": "用户不存在"})
-    return templates.TemplateResponse("users/form.html", {"request": request, "current_user": current_user, "user": user, "roles": ["operator", "admin", "super_admin"]})
+    return templates.TemplateResponse("users/form.html", {"request": request, "current_user": current_user, "user": user, "role_choices": ROLE_CHOICES})
 
 @router.post("/{user_id}/edit")
 async def edit_user(request: Request, user_id: int, current_user: dict = Depends(require_role("super_admin"))):
     form_data = await request.form()
-    display_name = form_data.get("display_name")
     role = form_data.get("role")
     password = form_data.get("password")
     
@@ -84,19 +82,18 @@ async def edit_user(request: Request, user_id: int, current_user: dict = Depends
     if not user:
         return templates.TemplateResponse("users/list.html", {"request": request, "current_user": current_user, "users": db.query(User).all(), "error": "用户不存在"})
     
-    user.display_name = display_name
     user.role = role
     
     if password:
         confirm_password = form_data.get("confirm_password")
         if password != confirm_password:
-            return templates.TemplateResponse("users/form.html", {"request": request, "current_user": current_user, "user": user, "roles": ["operator", "admin", "super_admin"], "error": "两次输入的密码不一致"})
+            return templates.TemplateResponse("users/form.html", {"request": request, "current_user": current_user, "user": user, "role_choices": ROLE_CHOICES, "error": "两次输入的密码不一致"})
         user.password_hash = get_password_hash(password)
     
     db.commit()
     
     client_host = request.client.host if request.client else "unknown"
-    log_operation(db, current_user["user_id"], "update_user", f"用户 {user.username}", f"修改用户: {display_name} ({role})", client_host)
+    log_operation(db, current_user["user_id"], "update_user", f"用户 {user.username}", f"修改用户: {ROLE_LABELS.get(role, role)}", client_host)
     
     return templates.TemplateResponse("users/list.html", {"request": request, "current_user": current_user, "users": db.query(User).all(), "success": "用户修改成功"})
 

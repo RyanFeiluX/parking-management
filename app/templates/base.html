@@ -140,13 +140,7 @@
                     <h1 class="h2">{% block header %}{% endblock %}</h1>
                     <div class="text-muted">
                         当前用户: {{ current_user.username }}
-                        {% if current_user.role == 'super_admin' %}
-                            <span class="badge bg-danger">超级管理员</span>
-                        {% elif current_user.role == 'admin' %}
-                            <span class="badge bg-warning text-dark">管理员</span>
-                        {% else %}
-                            <span class="badge bg-secondary">操作员</span>
-                        {% endif %}
+                        <span class="badge {% if current_user.role == 'super_admin' %}bg-danger{% elif current_user.role == 'admin' %}bg-warning text-dark{% else %}bg-secondary{% endif %}">{{ ROLE_LABELS.get(current_user.role, current_user.role) }}</span>
                     </div>
                 </div>
                 {% block content %}{% endblock %}

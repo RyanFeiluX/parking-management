@@ -50,7 +50,6 @@ try:
     if _db.query(User).count() == 0:
         admin_user = User(
             username="sadmin",
-            display_name="超级管理员",
             password_hash=get_password_hash("password123"),
             role="super_admin",
             is_active=True,
@@ -219,7 +218,6 @@ async def setup_page(request: Request):
 async def setup(request: Request):
     form_data = await request.form()
     username = form_data.get("username")
-    display_name = form_data.get("display_name")
     password = form_data.get("password")
     confirm_password = form_data.get("confirm_password")
     
@@ -236,7 +234,6 @@ async def setup(request: Request):
     
     user = User(
         username=username,
-        display_name=display_name,
         password_hash=get_password_hash(password),
         role="super_admin"
     )

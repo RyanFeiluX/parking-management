@@ -4,7 +4,6 @@ from typing import Optional, List
 
 class UserBase(BaseModel):
     username: str
-    display_name: str
     role: str = "operator"
     is_active: bool = True
 
@@ -12,7 +11,6 @@ class UserCreate(UserBase):
     password: str
 
 class UserUpdate(BaseModel):
-    display_name: Optional[str] = None
     role: Optional[str] = None
     is_active: Optional[bool] = None
     password: Optional[str] = None
@@ -210,7 +208,6 @@ class LoginForm(BaseModel):
 
 class SetupForm(BaseModel):
     username: str
-    display_name: str
     password: str
     confirm_password: str
 

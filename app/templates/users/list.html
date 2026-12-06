@@ -16,7 +16,6 @@
                     <thead>
                         <tr>
                             <th>用户名</th>
-                            <th>显示名称</th>
                             <th>角色</th>
                             <th>状态</th>
                             <th>最后登录</th>
@@ -27,8 +26,7 @@
                         {% for user in users %}
                         <tr>
                             <td>{{ user.username }}</td>
-                            <td>{{ user.display_name }}</td>
-                            <td>{{ user.role }}</td>
+                            <td>{{ ROLE_LABELS.get(user.role, user.role) }}</td>
                             <td>{% if user.is_active %}<span class="text-success">启用</span>{% else %}<span class="text-danger">停用</span>{% endif %}</td>
                             <td>{{ user.last_login.strftime('%Y-%m-%d %H:%M') if user.last_login else '-' }}</td>
                             <td>
