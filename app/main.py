@@ -30,7 +30,7 @@ def init_default_settings(db: Session):
         {"key": "api_token", "value": "", "description": "外部API访问令牌"},
         {"key": "company_name", "value": "小区停车管理系统", "description": "系统标题"},
         {"key": "community_address", "value": "", "description": "小区地址（开票备注中使用）"},
-        {"key": "temp_parking_rules", "value": '{"free_minutes": 30, "daily_cap": 20.00, "tiers": [], "flat_tiers": [], "overflow": "daily_reset", "rate_type": "tier"}', "description": "临时停车费率规则"}
+        {"key": "temp_parking_rules", "value": '{"free_minutes": 30, "daily_cap": 20.00, "tiers": [], "flat_tiers": [], "overflow": "daily_reset", "rate_type": "tier", "midnight_reset": false}', "description": "临时停车费率规则"}
     ]
     for s in settings:
         existing = db.query(SystemSetting).filter_by(key=s["key"]).first()

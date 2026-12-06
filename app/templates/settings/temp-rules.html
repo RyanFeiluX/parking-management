@@ -40,10 +40,15 @@
         flex-basis: 4rem;
         width: 4rem;
     }
-    /* The fourth field always occupies its own line, regardless of width. */
-    #tempRulesCard .temp-field:nth-child(4) {
-        flex-basis: 100%;
-        width: 100%;
+    /* Midnight-reset checkbox sits inline right after rate-type select. */
+    #tempRulesCard .temp-field:nth-child(5) {
+        flex-basis: auto;
+        width: auto;
+        margin-left: 1rem;
+    }
+    #tempRulesCard .temp-field:nth-child(5) > div {
+        flex: 0 0 auto;
+        width: auto;
     }
     #tempRulesCard .card-body > form > .mb-3 { margin-bottom: 0.5rem !important; }
     #tempRulesCard .card-body .form-control { padding-top: 0.25rem; padding-bottom: 0.25rem; }
@@ -113,6 +118,12 @@
                                     <option value="tier" {% if temp_rules.rate_type == 'tier' or not temp_rules.rate_type %}selected{% endif %}>阶梯费率</option>
                                     <option value="flat" {% if temp_rules.rate_type == 'flat' %}selected{% endif %}>时长费率</option>
                                 </select>
+                            </div>
+                        </div>
+                        <div class="temp-field">
+                            <label>零点重启计费</label>
+                            <div>
+                                <input type="checkbox" name="midnight_reset" class="form-check-input mt-1" id="midnightReset" {% if temp_rules.midnight_reset %}checked{% endif %}>
                             </div>
                         </div>
                     </div>

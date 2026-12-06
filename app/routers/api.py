@@ -14,21 +14,25 @@ def get_system_setting(db: Session, key: str, default: str = "") -> str:
 
 def format_temp_pricing_for_api(rules: dict) -> dict:
     if not rules:
-        rules = {"free_minutes": 0, "daily_cap": 0, "tiers": [], "overflow": "daily_reset"}
-    
+        rules = {"free_minutes": 0, "daily_cap": 0, "tiers": [], "overflow": "daily_reset", "midnight_reset": False}
+
     parts = []
     free_min = rules.get("free_minutes", 0)
     daily_cap = rules.get("daily_cap", 0)
+    midnight_reset = rules.get("midnight_reset", False)
     if free_min > 0:
         parts.append(f"{free_min}分钟内免费")
     if daily_cap > 0:
         parts.append(f"24小时封顶{daily_cap}元")
-    
+    if midnight_reset:
+        parts.append("每日零点重启计费")
+
     return {
         "free_minutes": free_min,
         "daily_cap": daily_cap,
         "tiers": rules.get("tiers", []),
         "overflow": rules.get("overflow", "daily_reset"),
+        "midnight_reset": midnight_reset,
         "description": "，".join(parts) if parts else "按阶梯计费"
     }
 

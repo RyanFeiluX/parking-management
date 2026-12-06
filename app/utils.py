@@ -428,39 +428,20 @@ def get_area_options(db: Session) -> list:
     return [opt.strip() for opt in options_str.split(",") if opt.strip()]
 
 
-def calculate_temp_parking_fee(minutes: int, db: Session) -> dict:
+def _calc_fee_for_minutes(minutes: int, rules: dict) -> dict:
+    """Internal: compute fee for a single continuous parking segment (minutes).
+
+    Shared by calculate_temp_parking_fee for both the legacy cumulative mode
+    and the per-day segments in midnight-reset mode.
     """
-    计算临时停车费用
-    :param minutes: 停车时长（分钟）
-    :param db: 数据库会话
-    :return: 费用信息字典
-    """
-    rules_str = get_system_setting(db, "temp_parking_rules", '')
-    try:
-        rules = json.loads(rules_str)
-    except json.JSONDecodeError:
-        # No hardcoded tier/flat tier segments: the admin must configure them.
-        rules = {
-            "free_minutes": 30,
-            "daily_cap": 20.00,
-            "tiers": [],
-            "flat_tiers": [],
-            "overflow": "daily_reset",
-            "rate_type": "tier"
-        }
-    
     free_minutes = rules.get("free_minutes", 30)
     daily_cap = rules.get("daily_cap", 20.0)
-    overflow = rules.get("overflow", "daily_reset")
     rate_type = rules.get("rate_type", "tier")
-    
+
     if minutes <= free_minutes:
         return {
             "fee": 0.0,
-            "discounted_fee": 0.0,
-            "free_minutes": free_minutes,
             "charged_minutes": 0,
-            "rate_type": rate_type,
             "detail": f"免费停放（{minutes}分钟 ≤ {free_minutes}分钟）"
         }
 
@@ -469,22 +450,22 @@ def calculate_temp_parking_fee(minutes: int, db: Session) -> dict:
     # subtract free_minutes from the billed duration.
     charged_minutes = minutes
     hours = charged_minutes / 60.0
-    
+
     if rate_type == "tier":
         tiers = rules.get("tiers", [])
         tiers.sort(key=lambda x: x["from_hours"])
-        
+
         total_fee = 0.0
         tier_details = []
-        
+
         for tier in tiers:
             from_h = tier["from_hours"]
             to_h = tier["to_hours"]
             tier_fee = tier["fee"]
-            
+
             overlap_start = max(hours, from_h)
             overlap_end = min(hours, to_h)
-            
+
             if overlap_end > overlap_start:
                 total_fee += tier_fee
                 tier_details.append(f"{from_h}-{to_h}小时: {tier_fee}元")
@@ -532,18 +513,98 @@ def calculate_temp_parking_fee(minutes: int, db: Session) -> dict:
                 tier_details.append(
                     f"{from_h}-{to_h}小时: {overlap_minutes:.0f}分钟 ÷ {period_min}分钟 × {unit_rate}元 = {seg_fee:.2f}元"
                 )
-    
+
     if daily_cap > 0 and total_fee > daily_cap:
         total_fee = daily_cap
         tier_details.append(f"超过24小时封顶金额，实收{daily_cap}元")
-    
+
     return {
         "fee": round(total_fee, 2),
-        "discounted_fee": round(total_fee, 2),
-        "free_minutes": free_minutes,
         "charged_minutes": charged_minutes,
-        "rate_type": rate_type,
         "detail": "; ".join(tier_details)
+    }
+
+
+def calculate_temp_parking_fee(minutes: int, db: Session,
+                               entry_time=None, exit_time=None) -> dict:
+    """
+    Calculate temporary parking fee.
+
+    :param minutes: Total parking duration in minutes (legacy single-shot mode).
+    :param db: Database session.
+    :param entry_time: Optional datetime of vehicle entry (enables midnight-reset).
+    :param exit_time: Optional datetime of vehicle exit (enables midnight-reset).
+    :return: Fee info dict.
+    """
+    from datetime import datetime as _dt, timedelta as _td
+
+    rules_str = get_system_setting(db, "temp_parking_rules", '')
+    try:
+        rules = json.loads(rules_str)
+    except json.JSONDecodeError:
+        rules = {
+            "free_minutes": 30,
+            "daily_cap": 20.00,
+            "tiers": [],
+            "flat_tiers": [],
+            "overflow": "daily_reset",
+            "rate_type": "tier",
+            "midnight_reset": False
+        }
+
+    free_minutes = rules.get("free_minutes", 30)
+    rate_type = rules.get("rate_type", "tier")
+    midnight_reset = rules.get("midnight_reset", False)
+
+    # Midnight-reset path: split the stay into natural-day segments and bill
+    # each segment independently.  Falls back to legacy mode when timestamps
+    # are missing or midnight_reset is off.
+    if midnight_reset and entry_time is not None and exit_time is not None:
+        if isinstance(entry_time, str):
+            entry_time = _dt.fromisoformat(entry_time)
+        if isinstance(exit_time, str):
+            exit_time = _dt.fromisoformat(exit_time)
+
+        segments = []  # list of (date_label, segment_minutes)
+        cursor = entry_time
+        while cursor < exit_time:
+            # Next midnight after cursor.
+            next_midnight = (cursor + _td(days=1)).replace(hour=0, minute=0, second=0, microsecond=0)
+            seg_end = min(next_midnight, exit_time)
+            seg_minutes = int((seg_end - cursor).total_seconds() // 60)
+            if seg_minutes > 0:
+                segments.append((cursor.strftime("%m-%d"), seg_minutes))
+            cursor = seg_end
+
+        total_fee = 0.0
+        all_details = []
+        total_charged = 0
+        for label, seg_min in segments:
+            seg_result = _calc_fee_for_minutes(seg_min, rules)
+            total_fee += seg_result["fee"]
+            total_charged += seg_result["charged_minutes"]
+            all_details.append(f"[{label}] {seg_min}分钟: {seg_result['detail']}")
+
+        return {
+            "fee": round(total_fee, 2),
+            "discounted_fee": round(total_fee, 2),
+            "free_minutes": free_minutes,
+            "charged_minutes": total_charged,
+            "rate_type": rate_type,
+            "midnight_reset": True,
+            "detail": " | ".join(all_details)
+        }
+
+    # Legacy path: single-shot calculation over total minutes.
+    result = _calc_fee_for_minutes(minutes, rules)
+    return {
+        "fee": result["fee"],
+        "discounted_fee": result["fee"],
+        "free_minutes": free_minutes,
+        "charged_minutes": result["charged_minutes"],
+        "rate_type": rate_type,
+        "midnight_reset": False,
+        "detail": result["detail"]
     }
 
 def validate_plate_number(plate: str) -> tuple[bool, str]:

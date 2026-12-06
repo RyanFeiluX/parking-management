@@ -79,16 +79,17 @@ async def temp_rules_page(request: Request, user: dict = Depends(require_role("s
     
     # Default seed only carries scalar fields; the two segment tables
     # (tiers / flat_tiers) are intentionally left empty so the admin fills them.
-    temp_rules = get_or_create_setting(db, "temp_parking_rules", '{"free_minutes": 30, "daily_cap": 20.00, "tiers": [], "flat_tiers": [], "overflow": "daily_reset", "rate_type": "tier"}', "临时停车费率规则")
-    
+    temp_rules = get_or_create_setting(db, "temp_parking_rules", '{"free_minutes": 30, "daily_cap": 20.00, "tiers": [], "flat_tiers": [], "overflow": "daily_reset", "rate_type": "tier", "midnight_reset": false}', "临时停车费率规则")
+
     try:
         rules_data = json.loads(temp_rules.value)
     except json.JSONDecodeError:
-        rules_data = {"free_minutes": 30, "daily_cap": 20.00, "tiers": [], "flat_tiers": [], "overflow": "daily_reset", "rate_type": "tier"}
+        rules_data = {"free_minutes": 30, "daily_cap": 20.00, "tiers": [], "flat_tiers": [], "overflow": "daily_reset", "rate_type": "tier", "midnight_reset": False}
 
     # Normalize missing keys so the template can iterate safely.
     rules_data.setdefault("tiers", [])
     rules_data.setdefault("flat_tiers", [])
+    rules_data.setdefault("midnight_reset", False)
     
     return templates.TemplateResponse("settings/temp-rules.html", {
         "request": request,
@@ -273,12 +274,14 @@ async def save_temp_rules(request: Request, user: dict = Depends(require_role("s
     daily_cap = float(form_data.get("daily_cap", 20))
     overflow = form_data.get("overflow", "daily_reset")
     rate_type = form_data.get("rate_type", "tier")
-    
+    midnight_reset = form_data.get("midnight_reset") == "on"
+
     rules = {
         "free_minutes": free_minutes,
         "daily_cap": daily_cap,
         "overflow": overflow,
-        "rate_type": rate_type
+        "rate_type": rate_type,
+        "midnight_reset": midnight_reset
     }
     
     if rate_type == "tier":
