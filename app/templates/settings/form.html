@@ -56,7 +56,7 @@
                         <select name="overflow" class="form-control">
                             {% for opt in overflow_options %}
                             <option value="{{ opt }}" {% if temp_rules.overflow == opt %}selected{% endif %}>
-                                {% if opt == 'daily_reset' %}按天重新计费{% else %}继续累加{% endif %}
+                                {% if opt == 'daily_reset' %}重新计费{% else %}继续累加{% endif %}
                             </option>
                             {% endfor %}
                         </select>
