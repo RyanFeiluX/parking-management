@@ -47,10 +47,26 @@ def verify_password(plain_password: str, hashed_password: str) -> bool:
         return False
 
 def get_password_hash(password: str) -> str:
-    import secrets
     salt = secrets.token_urlsafe(16)
     hash_obj = hashlib.pbkdf2_hmac('sha256', password.encode(), salt.encode(), 100000, dklen=64)
     return f"sha256${salt}${hash_obj.hex()}"
+
+# Readable character set for generated random passwords. Ambiguous chars
+# (O/0, l/1/I) are removed so the recipient can read and type them safely.
+_RANDOM_PASSWORD_ALPHABET = "ABCDEFGHJKMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
+
+def generate_random_password(length: int = 10) -> str:
+    """Return a cryptographically random, human-typeable password."""
+    return "".join(secrets.choice(_RANDOM_PASSWORD_ALPHABET) for _ in range(length))
+
+# Paths that must stay accessible even when must_change_password is True.
+# The middleware redirects every other request to /change-password.
+FORCE_CHANGE_PASSWORD_WHITELIST = {
+    "/change-password",
+    "/logout",
+    "/favicon.ico",
+}
+FORCE_CHANGE_PASSWORD_WHITELIST_PREFIXES = ("/static",)
 
 def create_session_data(user_id: int, username: str, role: str) -> str:
     data = {"user_id": user_id, "username": username, "role": role, "timestamp": datetime.now().isoformat()}

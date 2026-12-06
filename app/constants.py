@@ -43,3 +43,13 @@ ROLE_CHOICES = [
     ("admin", ROLE_LABELS["admin"]),
     ("operator", ROLE_LABELS["operator"]),
 ]
+
+# Reserved developer super-admin account. Kept for vendor debugging; cannot be
+# disabled / deleted / demoted from the user-management UI.
+DEV_SUPER_ADMIN_USERNAME = "sadmin"
+
+# Max number of admin (non-super-admin) accounts allowed on the customer side.
+MAX_ADMIN_COUNT = 2
+
+# Length of the random password generated when a new account is created.
+RANDOM_PASSWORD_LENGTH = 10

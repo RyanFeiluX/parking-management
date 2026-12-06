@@ -8,6 +8,9 @@
     <div class="col-md-6">
         <div class="card">
             <div class="card-body">
+                {% if error %}
+                <div class="alert alert-danger">{{ error }}</div>
+                {% endif %}
                 <form method="post">
                     {% if user %}
                     <div class="mb-3">
@@ -18,35 +21,50 @@
                     <div class="mb-3">
                         <label class="form-label">用户名</label>
                         <input type="text" name="username" class="form-control" required>
+                        <div class="small text-muted mt-1">用户名创建后不可修改</div>
                     </div>
                     {% endif %}
+
                     <div class="mb-3">
                         <label class="form-label">角色</label>
-                        <select name="role" class="form-control" required>
+                        <select name="role" class="form-control" required {% if is_dev_super %}disabled{% endif %}>
                             {% for role_key, role_label in role_choices %}
+                            {% if is_dev_super and role_key != 'super_admin' %}
+                            {# Keep the reserved sadmin locked to super_admin; hide other options. #}
+                            {% elif not user and role_key == 'super_admin' %}
+                            {# New accounts can never be super_admin. #}
+                            {% elif not user and role_key == 'admin' and admin_full %}
+                            <option value="{{ role_key }}" disabled>{{ role_label }}（已达上限 {{ max_admin_count }} 个）</option>
+                            {% else %}
                             <option value="{{ role_key }}" {% if user and user.role == role_key %}selected{% endif %}>{{ role_label }}</option>
+                            {% endif %}
                             {% endfor %}
                         </select>
+                        {% if is_dev_super %}
+                        <div class="small text-muted mt-1">开发方调试账号，角色不可变更</div>
+                        {% elif not user %}
+                        <div class="small text-muted mt-1">管理员最多 {{ max_admin_count }} 个，操作员不限</div>
+                        {% endif %}
                     </div>
+
                     {% if user %}
                     <div class="mb-3">
-                        <label class="form-label">新密码（留空不修改）</label>
+                        <label class="form-label">重置密码（留空不修改）</label>
                         <input type="password" name="password" class="form-control">
+                        <div class="small text-muted mt-1">填写后将作为临时密码，目标用户下次登录时必须先修改</div>
                     </div>
                     <div class="mb-3">
-                        <label class="form-label">确认密码</label>
+                        <label class="form-label">确认新密码</label>
                         <input type="password" name="confirm_password" class="form-control">
                     </div>
                     {% else %}
                     <div class="mb-3">
-                        <label class="form-label">密码</label>
-                        <input type="password" name="password" class="form-control" required>
-                    </div>
-                    <div class="mb-3">
-                        <label class="form-label">确认密码</label>
-                        <input type="password" name="confirm_password" class="form-control" required>
+                        <label class="form-label">初始密码</label>
+                        <input type="text" class="form-control" value="由系统自动生成随机密码" disabled>
+                        <div class="small text-muted mt-1">创建成功后将显示一次，需立即交给账号拥有者并提醒其首次登录后修改</div>
                     </div>
                     {% endif %}
+
                     <button type="submit" class="btn btn-primary">保存</button>
                     <a href="/users" class="btn btn-secondary">取消</a>
                 </form>

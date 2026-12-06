@@ -33,6 +33,10 @@ class User(Base):
     password_hash = Column(String(255), nullable=False)
     role = Column(String(20), nullable=False, default="operator")
     is_active = Column(Boolean, default=True)
+    # Flag for random-password / reset-password accounts: forces the owner to
+    # change the temporary password on first login before any business page
+    # becomes accessible. Cleared automatically after a successful password change.
+    must_change_password = Column(Boolean, default=False, nullable=False, server_default="0")
     last_login = Column(DateTime)
     created_at = Column(DateTime, default=datetime.now)
 

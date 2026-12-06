@@ -9,7 +9,7 @@ import json
 
 from .database import engine, get_db, Base
 from .models import User, SystemSetting
-from .auth import set_session_cookie, clear_session_cookie, verify_password, get_password_hash, decode_session_data, create_session_data
+from .auth import set_session_cookie, clear_session_cookie, verify_password, get_password_hash, decode_session_data, create_session_data, FORCE_CHANGE_PASSWORD_WHITELIST, FORCE_CHANGE_PASSWORD_WHITELIST_PREFIXES
 from .deps import get_user, require_role
 from .jinja import templates
 from ._path import get_data_dir, ensure_user_data_dir
@@ -141,6 +141,43 @@ async def refresh_session_middleware(request: Request, call_next):
                     )
         return response
 
+@app.middleware("http")
+async def force_password_change_middleware(request: Request, call_next):
+    """Redirect users flagged with must_change_password to /change-password.
+
+    Only the change-password page, logout, and static assets stay reachable.
+    This guarantees a temporary-password account cannot touch any business
+    page until the owner sets their own password.
+
+    Runs as the outermost middleware, BEFORE db_session_middleware opens
+    request.state.db. So we open a short-lived session here instead of
+    relying on request.state.db.
+    """
+    path = request.url.path
+    if path in FORCE_CHANGE_PASSWORD_WHITELIST or path.startswith(FORCE_CHANGE_PASSWORD_WHITELIST_PREFIXES):
+        return await call_next(request)
+
+    session_cookie = request.cookies.get("parking_session")
+    if not session_cookie:
+        return await call_next(request)
+
+    user_data = decode_session_data(session_cookie)
+    if not user_data:
+        return await call_next(request)
+
+    from .database import SessionLocal
+    db = SessionLocal()
+    try:
+        db_user = db.query(User).filter_by(id=user_data["user_id"]).first()
+    finally:
+        db.close()
+
+    if not db_user or not db_user.must_change_password:
+        return await call_next(request)
+
+    from fastapi.responses import RedirectResponse
+    return RedirectResponse(url="/change-password?forced=1", status_code=302)
+
 @app.get("/")
 async def index(request: Request):
     db = request.state.db
@@ -269,8 +306,13 @@ async def login(request: Request):
     
     user.last_login = datetime.now()
     db.commit()
-    
-    response = RedirectResponse(url="/", status_code=303)
+
+    # Send temporary-password accounts straight to the change-password page.
+    # The middleware keeps them there until they set their own password.
+    if user.must_change_password:
+        response = RedirectResponse(url="/change-password?forced=1", status_code=303)
+    else:
+        response = RedirectResponse(url="/", status_code=303)
     return set_session_cookie(response, user.id, user.username, user.role)
 
 @app.post("/logout")
@@ -280,7 +322,8 @@ async def logout(request: Request):
 
 @app.get("/change-password")
 async def change_password_page(request: Request, user: dict = Depends(require_role("super_admin", "admin", "operator"))):
-    return templates.TemplateResponse("auth/change_password.html", {"request": request, "current_user": user})
+    forced = request.query_params.get("forced") == "1"
+    return templates.TemplateResponse("auth/change_password.html", {"request": request, "current_user": user, "forced": forced})
 
 @app.post("/change-password")
 async def change_password(request: Request, user: dict = Depends(require_role("super_admin", "admin", "operator"))):
@@ -300,8 +343,10 @@ async def change_password(request: Request, user: dict = Depends(require_role("s
     
     if len(new_password) < 6:
         return templates.TemplateResponse("auth/change_password.html", {"request": request, "current_user": user, "error": "密码长度至少6位"})
-    
+
     db_user.password_hash = get_password_hash(new_password)
+    # Clear the forced-change flag now that the owner has set their own password.
+    db_user.must_change_password = False
     db.commit()
-    
-    return templates.TemplateResponse("auth/change_password.html", {"request": request, "current_user": user, "success": "密码修改成功"})
+
+    return templates.TemplateResponse("auth/change_password.html", {"request": request, "current_user": user, "success": "密码修改成功，可以开始使用系统"})

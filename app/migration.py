@@ -3,7 +3,7 @@ from sqlalchemy import text
 from .models import SystemSetting
 from .database import SessionLocal
 
-SCHEMA_VERSION = 14
+SCHEMA_VERSION = 15
 
 def run_v3(engine):
     """新增收据日期和收据编号字段"""
@@ -205,6 +205,20 @@ def run_v14(engine):
             conn.execute(text("UPDATE users SET display_name = ''"))
         conn.commit()
 
+def run_v15(engine):
+    """User table gains must_change_password flag.
+
+    Accounts created with a random password (or whose password was reset by a
+    super admin) get this flag = 1, forcing the owner to change the temporary
+    password on first login before any business page becomes accessible.
+    """
+    with engine.connect() as conn:
+        cursor = conn.execute(text("PRAGMA table_info(users)"))
+        cols = {row[1] for row in cursor.fetchall()}
+        if "must_change_password" not in cols:
+            conn.execute(text("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0"))
+        conn.commit()
+
 MIGRATIONS = {
     3: ("新增 receipt_date 和 receipt_number 字段", run_v3),
     4: ("将 paid_at 重命名为 paid_on", run_v4),
@@ -218,6 +232,7 @@ MIGRATIONS = {
     12: ("计费策略管理（billing_strategies 表 + 回填 strategy_id）", run_v12),
     13: ("vehicles.status 改名 vehicles.validity 并回填取值", run_v13),
     14: ("移除 users.display_name 列（显示名由角色决定）", run_v14),
+    15: ("users 表新增 must_change_password 标记（临时密码强制首登改密）", run_v15),
 }
 
 def get_current_version(db):

@@ -7,17 +7,37 @@
 <div class="row">
     <div class="col">
         <div class="card">
-            <div class="card-header d-flex justify-content-between">
-                <span>用户列表</span>
+            <div class="card-header d-flex justify-content-between align-items-center">
+                <span>用户列表（管理员 {{ admin_count }}/{{ max_admin_count }}）</span>
                 <a href="/users/add" class="btn btn-sm btn-primary">添加用户</a>
             </div>
             <div class="card-body">
+                {% if error %}
+                <div class="alert alert-danger">{{ error }}</div>
+                {% endif %}
+                {% if success %}
+                <div class="alert alert-success">{{ success }}</div>
+                {% endif %}
+
+                {% if created_username and created_temp_password %}
+                <div class="alert alert-warning">
+                    <div><strong>新账号已创建，请立即复制并安全转交：</strong></div>
+                    <div class="mt-2">
+                        用户名：<code>{{ created_username }}</code><br>
+                        角色：{{ created_role }}<br>
+                        临时密码：<code class="fs-5">{{ created_temp_password }}</code>
+                    </div>
+                    <div class="small mt-2">此密码仅显示一次，页面关闭后无法找回；账号首次登录后必须修改密码才能继续使用系统。</div>
+                </div>
+                {% endif %}
+
                 <table class="table table-striped">
                     <thead>
                         <tr>
                             <th>用户名</th>
                             <th>角色</th>
                             <th>状态</th>
+                            <th>需改密</th>
                             <th>最后登录</th>
                             <th>操作</th>
                         </tr>
@@ -25,20 +45,30 @@
                     <tbody>
                         {% for user in users %}
                         <tr>
-                            <td>{{ user.username }}</td>
+                            <td>
+                                {{ user.username }}
+                                {% if user.username == dev_super_admin_username %}
+                                <span class="badge bg-danger">开发方调试</span>
+                                {% endif %}
+                            </td>
                             <td>{{ ROLE_LABELS.get(user.role, user.role) }}</td>
                             <td>{% if user.is_active %}<span class="text-success">启用</span>{% else %}<span class="text-danger">停用</span>{% endif %}</td>
+                            <td>
+                                {% if user.must_change_password %}
+                                <span class="badge bg-warning text-dark">待改密</span>
+                                {% else %}
+                                <span class="text-muted">已设置</span>
+                                {% endif %}
+                            </td>
                             <td>{{ user.last_login.strftime('%Y-%m-%d %H:%M') if user.last_login else '-' }}</td>
                             <td>
                                 <a href="/users/{{ user.id }}/edit" class="btn btn-sm btn-info">编辑</a>
-                                {% if user.id != current_user.user_id %}
+                                {% if user.id != current_user.user_id and user.username != dev_super_admin_username %}
                                 <form action="/users/{{ user.id }}/toggle" method="post" class="d-inline">
                                     <button type="submit" class="btn btn-sm {% if user.is_active %}btn-warning{% else %}btn-success{% endif %}">
                                         {% if user.is_active %}停用{% else %}启用{% endif %}
                                     </button>
                                 </form>
-                                {% endif %}
-                                {% if user.id != current_user.user_id %}
                                 <form action="/users/{{ user.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定删除？')">
                                     <button type="submit" class="btn btn-sm btn-danger">删除</button>
                                 </form>
