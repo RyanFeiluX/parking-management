@@ -113,8 +113,19 @@
                         <li class="nav-item">
                             <a class="nav-link {% if '/users' in request.url.path %}active{% endif %}" href="/users">👤 用户管理</a>
                         </li>
+                        {% endif %}
+                        {% if current_user.role in ['admin', 'super_admin'] %}
+                        <!-- Settings entry: admins can manage temp-rate rules and
+                             invoice-title presets; super_admin additionally owns
+                             the basic/external-api/database tabs. Admins land on
+                             the temp-rules page so the default /settings route
+                             (basic) does not 403 for them. -->
                         <li class="nav-item">
+                            {% if current_user.role == 'super_admin' %}
                             <a class="nav-link {% if '/settings' in request.url.path %}active{% endif %}" href="/settings">⚙️ 系统设置</a>
+                            {% else %}
+                            <a class="nav-link {% if '/settings' in request.url.path %}active{% endif %}" href="/settings/temp-rules">⚙️ 系统设置</a>
+                            {% endif %}
                         </li>
                         {% endif %}
                         {% if current_user.role in ['admin', 'super_admin'] %}

@@ -74,7 +74,7 @@ async def basic_settings_page(request: Request, user: dict = Depends(require_rol
 
 
 @router.get("/temp-rules")
-async def temp_rules_page(request: Request, user: dict = Depends(require_role("super_admin"))):
+async def temp_rules_page(request: Request, user: dict = Depends(require_role("admin", "super_admin"))):
     db = request.state.db
     
     # Default seed only carries scalar fields; the two segment tables
@@ -218,7 +218,7 @@ def normalize_presets(presets):
     return normalized
 
 @router.get("/invoice-titles")
-async def invoice_titles_page(request: Request, user: dict = Depends(require_role("super_admin"))):
+async def invoice_titles_page(request: Request, user: dict = Depends(require_role("admin", "super_admin"))):
     db = request.state.db
     setting = get_or_create_setting(db, "invoice_title_presets", "[]", "发票抬头预设列表（JSON数组）")
 
@@ -239,7 +239,7 @@ async def invoice_titles_page(request: Request, user: dict = Depends(require_rol
     })
 
 @router.post("/save-invoice-titles")
-async def save_invoice_titles(request: Request, user: dict = Depends(require_role("super_admin"))):
+async def save_invoice_titles(request: Request, user: dict = Depends(require_role("admin", "super_admin"))):
     form_data = await request.form()
     titles_raw = form_data.get("titles", "[]")
 
@@ -267,7 +267,7 @@ async def save_invoice_titles(request: Request, user: dict = Depends(require_rol
     })
 
 @router.post("/save-temp-rules")
-async def save_temp_rules(request: Request, user: dict = Depends(require_role("super_admin"))):
+async def save_temp_rules(request: Request, user: dict = Depends(require_role("admin", "super_admin"))):
     form_data = await request.form()
     
     free_minutes = int(form_data.get("free_minutes", 30))

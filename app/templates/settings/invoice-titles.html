@@ -15,21 +15,27 @@
 <div class="row">
     <div class="col-md-10">
         <ul class="nav nav-tabs mb-4">
+            {% if current_user.role == 'super_admin' %}
             <li class="nav-item">
                 <a class="nav-link" href="/settings">系统基本设置</a>
             </li>
+            {% endif %}
             <li class="nav-item">
                 <a class="nav-link" href="/settings/temp-rules">临时停车费率规则</a>
             </li>
+            {% if current_user.role == 'super_admin' %}
             <li class="nav-item">
                 <a class="nav-link" href="/settings/external-api">外部接口配置</a>
             </li>
+            {% endif %}
             <li class="nav-item">
                 <a class="nav-link active" href="/settings/invoice-titles">发票抬头预设</a>
             </li>
+            {% if current_user.role == 'super_admin' %}
             <li class="nav-item">
                 <a class="nav-link" href="/settings/database">数据库管理</a>
             </li>
+            {% endif %}
         </ul>
 
         <div class="card">
