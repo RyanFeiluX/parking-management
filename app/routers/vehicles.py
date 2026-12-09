@@ -429,14 +429,17 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     vehicle_type = form_data.get("vehicle_type", "小车")
     remark = (form_data.get("remark") or "").strip() or None
 
+    # Single event timestamp shared by the new vehicle's xx_in_at and the
+    # history row's xx_out_at, so the two tables can be joined on it.
+    now = datetime.now()
+
     if existing:
         # 接管未登记访客记录：保留缴费历史，绑定到新住户并标记替换入时间
         new_vehicle = existing
         new_vehicle.resident_id = resident.id
         new_vehicle.sort_order = old_vehicle.sort_order  # 继承车辆编号
-        new_vehicle.replaced_in_at = datetime.now()  # 本次替换入时间
-        new_vehicle.replaced_out_at = None
-        new_vehicle.replacement_vehicle_id = None
+        new_vehicle.xx_in_at = now
+        new_vehicle.original_plate = old_vehicle.plate_number  # 顶替掉的旧车牌
         new_vehicle.validity = "生效"
         if brand:
             new_vehicle.brand = brand
@@ -462,7 +465,8 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
             garage_number=old_vehicle.garage_number,
             garage_valid_until=old_vehicle.garage_valid_until,
             remark=remark,
-            replaced_in_at=datetime.now(),
+            xx_in_at=now,
+            original_plate=old_vehicle.plate_number,
             validity="生效",
         )
         db.add(new_vehicle)
@@ -471,7 +475,6 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
 
     # Snapshot the old vehicle into vehicle_history, then physically delete
     # it from vehicles so the plate number is immediately reusable.
-    now = datetime.now()
     history_row = VehicleHistory(
         resident_id=old_vehicle.resident_id,
         plate_number=old_vehicle.plate_number,
@@ -481,8 +484,7 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
         sort_order=old_vehicle.sort_order,
         remark=old_vehicle.remark,
         reason="换出",
-        replaced_out_at=now,
-        replaced_in_at=old_vehicle.replaced_in_at,
+        xx_out_at=now,
         replacement_plate=new_vehicle.plate_number,
         vehicle_created_at=old_vehicle.created_at,
     )
@@ -525,8 +527,7 @@ async def exit_vehicle(request: Request, vehicle_id: int, user: dict = Depends(r
         sort_order=vehicle.sort_order,
         remark=vehicle.remark,
         reason="退出",
-        replaced_out_at=now,
-        replaced_in_at=vehicle.replaced_in_at,
+        xx_out_at=now,
         replacement_plate=None,
         vehicle_created_at=vehicle.created_at,
     )
@@ -549,7 +550,7 @@ async def exit_vehicle(request: Request, vehicle_id: int, user: dict = Depends(r
 def build_history_items(db, search: str = ""):
     """Build vehicle_history rows for display, joining back to resident room
     numbers. Optionally filters by room number or plate substring."""
-    query = db.query(VehicleHistory).order_by(VehicleHistory.replaced_out_at.desc())
+    query = db.query(VehicleHistory).order_by(VehicleHistory.xx_out_at.desc())
     items = []
     for h in query.all():
         resident = db.query(Resident).filter_by(id=h.resident_id).first() if h.resident_id else None
@@ -564,7 +565,7 @@ def build_history_items(db, search: str = ""):
             "history": h,
             "room_number": room_number or "-",
             "owner_name": owner_name or "-",
-            "exited_at": h.replaced_out_at.strftime("%Y-%m-%d %H:%M") if h.replaced_out_at else "-",
+            "exited_at": h.xx_out_at.strftime("%Y-%m-%d %H:%M") if h.xx_out_at else "-",
         })
     return items
 

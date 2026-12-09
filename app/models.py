@@ -78,10 +78,12 @@ class Vehicle(Base):
     garage_number = Column(String(50), nullable=True)  # 车库编号（唯一）
     garage_valid_until = Column(Date, nullable=True)  # 车库有效期
     remark = Column(Text)  # 车辆备注
-    # 替换信息：新车记录替换入时间，旧车记录替换出时间并关联新车
-    replaced_in_at = Column(DateTime, nullable=True)  # 该车被替换入（进入住户）的时间；空=普通添加
-    replaced_out_at = Column(DateTime, nullable=True)  # 该车被替换出（离开住户、变为未登记）的时间；空=当前登记中
-    replacement_vehicle_id = Column(Integer, nullable=True)  # 旧车→新车 关联；仅旧车有此值
+    # Replacement linkage. xx_in_at marks when this slot was taken over by a
+    # replacement (NULL = normally added). original_plate records the plate
+    # that this vehicle replaced, as a plain string (not a foreign key, since
+    # the replaced vehicle no longer lives in this table).
+    xx_in_at = Column(DateTime, nullable=True)
+    original_plate = Column(String(20), nullable=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
     resident = relationship("Resident", back_populates="vehicles")
@@ -94,7 +96,10 @@ class VehicleHistory(Base):
     unique constraint on plate_number: the same plate can be swapped out,
     re-registered, and swapped out again, producing multiple rows that are
     all kept for traceability. Indexed by (resident_id, plate_number,
-    replaced_out_at) so each exit event is individually addressable.
+    xx_out_at) so each exit event is individually addressable.
+
+    xx_out_at here matches the xx_in_at written on the replacement vehicle
+    row in vehicles, so the two tables can be joined on that timestamp.
     """
     __tablename__ = "vehicle_history"
     id = Column(Integer, primary_key=True)
@@ -106,8 +111,7 @@ class VehicleHistory(Base):
     sort_order = Column(Integer)
     remark = Column(Text)
     reason = Column(String(10), nullable=False)  # 换出 / 退出
-    replaced_out_at = Column(DateTime, nullable=False, index=True)
-    replaced_in_at = Column(DateTime, nullable=True)
+    xx_out_at = Column(DateTime, nullable=False, index=True)
     replacement_plate = Column(String(20), nullable=True)  # plate that took over the slot
     vehicle_created_at = Column(DateTime, nullable=True)  # original vehicles.created_at snapshot
     created_at = Column(DateTime, default=datetime.now)

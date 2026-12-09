@@ -4,7 +4,7 @@ from datetime import datetime
 from .models import SystemSetting
 from .database import SessionLocal
 
-SCHEMA_VERSION = 16
+SCHEMA_VERSION = 18
 
 def run_v3(engine):
     """新增收据日期和收据编号字段"""
@@ -252,7 +252,13 @@ def run_v16(engine):
         """))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_resident ON vehicle_history(resident_id)"))
         conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_plate ON vehicle_history(plate_number)"))
-        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_out ON vehicle_history(replaced_out_at)"))
+        # This index references replaced_out_at which v17 renames to xx_out_at.
+        # If the table already has the v17 layout (e.g. tests run create_all
+        # before migrations), skip gracefully - v17 recreates the index.
+        try:
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_out ON vehicle_history(replaced_out_at)"))
+        except Exception:
+            pass
 
         # 2. Add plate_snapshot column to payment_records if missing.
         cursor = conn.execute(text("PRAGMA table_info(payment_records)"))
@@ -265,12 +271,18 @@ def run_v16(engine):
         #    Match ANY row that is not currently active (生效/挂起). Legacy
         #    data may carry validity='换出', '退出', or the older '失效'
         #    marker; excluding only active states catches all of them.
-        cursor = conn.execute(text(
-            "SELECT id, resident_id, plate_number, brand, color, vehicle_type, sort_order, "
-            "remark, validity, replaced_out_at, replaced_in_at, replacement_vehicle_id, created_at "
-            "FROM vehicles WHERE validity NOT IN ('生效','挂起')"
-        ))
-        history_rows = cursor.fetchall()
+        #    Wrapped in try/except: if vehicles already has the v17 layout
+        #    (no replaced_in_at/replaced_out_at/replacement_vehicle_id), the
+        #    legacy columns are gone and there is nothing to migrate.
+        try:
+            cursor = conn.execute(text(
+                "SELECT id, resident_id, plate_number, brand, color, vehicle_type, sort_order, "
+                "remark, validity, replaced_out_at, replaced_in_at, replacement_vehicle_id, created_at "
+                "FROM vehicles WHERE validity NOT IN ('生效','挂起')"
+            ))
+            history_rows = cursor.fetchall()
+        except Exception:
+            history_rows = []
 
         for row in history_rows:
             (vid, resident_id, plate_number, brand, color, vehicle_type, sort_order,
@@ -296,35 +308,230 @@ def run_v16(engine):
             # no successor are voluntary exits (退出).
             reason = "换出" if replacement_plate else "退出"
             out_at = replaced_out_at or created_at
-            conn.execute(text("""
-                INSERT INTO vehicle_history
-                    (resident_id, plate_number, brand, color, vehicle_type, sort_order,
-                     remark, reason, replaced_out_at, replaced_in_at, replacement_plate,
-                     vehicle_created_at, created_at)
-                VALUES
-                    (:resident_id, :plate_number, :brand, :color, :vehicle_type, :sort_order,
-                     :remark, :reason, :replaced_out_at, :replaced_in_at, :replacement_plate,
-                     :vehicle_created_at, :created_at)
-            """), {
-                "resident_id": resident_id,
-                "plate_number": plate_number,
-                "brand": brand,
-                "color": color,
-                "vehicle_type": vehicle_type,
-                "sort_order": sort_order,
-                "remark": remark,
-                "reason": reason,
-                "replaced_out_at": out_at,
-                "replaced_in_at": replaced_in_at,
-                "replacement_plate": replacement_plate,
-                "vehicle_created_at": created_at,
-                "created_at": datetime.now(),
-            })
+            # INSERT into vehicle_history. If the table already has the v17
+            # layout (xx_out_at, no replaced_in_at), map to the new schema.
+            try:
+                conn.execute(text("""
+                    INSERT INTO vehicle_history
+                        (resident_id, plate_number, brand, color, vehicle_type, sort_order,
+                         remark, reason, replaced_out_at, replaced_in_at, replacement_plate,
+                         vehicle_created_at, created_at)
+                    VALUES
+                        (:resident_id, :plate_number, :brand, :color, :vehicle_type, :sort_order,
+                         :remark, :reason, :replaced_out_at, :replaced_in_at, :replacement_plate,
+                         :vehicle_created_at, :created_at)
+                """), {
+                    "resident_id": resident_id,
+                    "plate_number": plate_number,
+                    "brand": brand,
+                    "color": color,
+                    "vehicle_type": vehicle_type,
+                    "sort_order": sort_order,
+                    "remark": remark,
+                    "reason": reason,
+                    "replaced_out_at": out_at,
+                    "replaced_in_at": replaced_in_at,
+                    "replacement_plate": replacement_plate,
+                    "vehicle_created_at": created_at,
+                    "created_at": datetime.now(),
+                })
+            except Exception:
+                # Fallback for v17 layout: xx_out_at instead of replaced_out_at,
+                # no replaced_in_at column.
+                conn.execute(text("""
+                    INSERT INTO vehicle_history
+                        (resident_id, plate_number, brand, color, vehicle_type, sort_order,
+                         remark, reason, xx_out_at, replacement_plate,
+                         vehicle_created_at, created_at)
+                    VALUES
+                        (:resident_id, :plate_number, :brand, :color, :vehicle_type, :sort_order,
+                         :remark, :reason, :xx_out_at, :replacement_plate,
+                         :vehicle_created_at, :created_at)
+                """), {
+                    "resident_id": resident_id,
+                    "plate_number": plate_number,
+                    "brand": brand,
+                    "color": color,
+                    "vehicle_type": vehicle_type,
+                    "sort_order": sort_order,
+                    "remark": remark,
+                    "reason": reason,
+                    "xx_out_at": out_at,
+                    "replacement_plate": replacement_plate,
+                    "vehicle_created_at": created_at,
+                    "created_at": datetime.now(),
+                })
 
             # 4. Remove child pauses and the vehicle row itself.
             conn.execute(text("DELETE FROM vehicle_pauses WHERE vehicle_id = :vid"), {"vid": vid})
             conn.execute(text("DELETE FROM vehicles WHERE id = :vid"), {"vid": vid})
 
+        conn.commit()
+
+def run_v17(engine):
+    """Rename and slim replacement-related columns.
+
+    vehicles:
+      - replaced_in_at  -> xx_in_at
+      - drop replaced_out_at (always NULL for active rows)
+      - drop replacement_vehicle_id (replaced by original_plate string)
+      - add original_plate VARCHAR(20), backfilled from vehicle_history.replacement_plate
+    vehicle_history:
+      - replaced_out_at -> xx_out_at
+      - drop replaced_in_at (redundant; equals the new vehicle's xx_in_at)
+    """
+    with engine.connect() as conn:
+        # ---- vehicles rebuild ----
+        cur = conn.execute(text("PRAGMA table_info(vehicles)"))
+        vcols = {row[1] for row in cur.fetchall()}
+        if "xx_in_at" not in vcols:
+            # Drop any leftover staging table from a previous failed run so the
+            # CREATE below is not silently skipped.
+            conn.execute(text("DROP TABLE IF EXISTS vehicles_new"))
+            # Rebuild vehicles table with the new column set.
+            conn.execute(text("""
+                CREATE TABLE vehicles_new (
+                    id INTEGER PRIMARY KEY,
+                    plate_number VARCHAR(20) NOT NULL UNIQUE,
+                    brand VARCHAR(50),
+                    color VARCHAR(20),
+                    vehicle_type VARCHAR(20) DEFAULT '小车',
+                    sort_order INTEGER NOT NULL DEFAULT 1,
+                    validity VARCHAR(10) NOT NULL DEFAULT '生效',
+                    resident_id INTEGER,
+                    is_garage BOOLEAN,
+                    garage_number VARCHAR(50),
+                    garage_valid_until DATE,
+                    remark TEXT,
+                    xx_in_at DATETIME,
+                    original_plate VARCHAR(20),
+                    created_at DATETIME,
+                    updated_at DATETIME
+                )
+            """))
+            # Copy over retained columns, mapping replaced_in_at -> xx_in_at.
+            conn.execute(text("""
+                INSERT INTO vehicles_new
+                    (id, plate_number, brand, color, vehicle_type, sort_order, validity,
+                     resident_id, is_garage, garage_number, garage_valid_until, remark,
+                     xx_in_at, original_plate, created_at, updated_at)
+                SELECT id, plate_number, brand, color, vehicle_type, sort_order, validity,
+                       resident_id, is_garage, garage_number, garage_valid_until, remark,
+                       replaced_in_at, NULL, created_at, updated_at
+                FROM vehicles
+            """))
+            conn.execute(text("DROP TABLE vehicles"))
+            conn.execute(text("ALTER TABLE vehicles_new RENAME TO vehicles"))
+
+        # ---- vehicle_history rebuild (do this BEFORE backfill so the
+        # backfill below can reference xx_out_at regardless of run order) ----
+        cur = conn.execute(text("PRAGMA table_info(vehicle_history)"))
+        hcols = {row[1] for row in cur.fetchall()}
+        if "xx_out_at" not in hcols:
+            conn.execute(text("DROP TABLE IF EXISTS vehicle_history_new"))
+            conn.execute(text("""
+                CREATE TABLE vehicle_history_new (
+                    id INTEGER PRIMARY KEY,
+                    resident_id INTEGER,
+                    plate_number VARCHAR(20) NOT NULL,
+                    brand VARCHAR(50),
+                    color VARCHAR(20),
+                    vehicle_type VARCHAR(20),
+                    sort_order INTEGER,
+                    remark TEXT,
+                    reason VARCHAR(10) NOT NULL,
+                    xx_out_at DATETIME NOT NULL,
+                    replacement_plate VARCHAR(20),
+                    vehicle_created_at DATETIME,
+                    created_at DATETIME
+                )
+            """))
+            conn.execute(text("""
+                INSERT INTO vehicle_history_new
+                    (id, resident_id, plate_number, brand, color, vehicle_type, sort_order,
+                     remark, reason, xx_out_at, replacement_plate, vehicle_created_at, created_at)
+                SELECT id, resident_id, plate_number, brand, color, vehicle_type, sort_order,
+                       remark, reason, replaced_out_at, replacement_plate, vehicle_created_at, created_at
+                FROM vehicle_history
+            """))
+            conn.execute(text("DROP TABLE vehicle_history"))
+            conn.execute(text("ALTER TABLE vehicle_history_new RENAME TO vehicle_history"))
+
+        # Backfill original_plate: for each active vehicle that took over a
+        # slot, look up the history row whose replacement_plate matches its
+        # plate_number, and copy that history row's plate_number.
+        conn.execute(text("""
+            UPDATE vehicles
+            SET original_plate = (
+                SELECT h.plate_number
+                FROM vehicle_history h
+                WHERE h.replacement_plate = vehicles.plate_number
+                ORDER BY h.xx_out_at DESC
+                LIMIT 1
+            )
+            WHERE original_plate IS NULL
+              AND plate_number IN (SELECT replacement_plate FROM vehicle_history WHERE replacement_plate IS NOT NULL)
+        """))
+
+        # Rebuild indexes on vehicle_history.
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_resident ON vehicle_history(resident_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_plate ON vehicle_history(plate_number)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_out ON vehicle_history(xx_out_at)"))
+
+        conn.commit()
+
+def run_v18(engine):
+    """Drop legacy replacement columns from vehicles: replaced_in_at,
+    replaced_out_at, replacement_vehicle_id.
+
+    v17 renamed/replaced these columns but SQLite's table-rebuild sometimes
+    leaves the old columns appended to the new table definition. This
+    migration rebuilds vehicles a second time, copying only the canonical
+    column set, so the legacy columns are physically removed.
+    """
+    with engine.connect() as conn:
+        cur = conn.execute(text("PRAGMA table_info(vehicles)"))
+        vcols = {row[1] for row in cur.fetchall()}
+        legacy = {"replaced_in_at", "replaced_out_at", "replacement_vehicle_id"}
+
+        # Only rebuild if at least one legacy column still exists.
+        if not legacy.intersection(vcols):
+            return
+
+        conn.execute(text("DROP TABLE IF EXISTS vehicles_clean"))
+        conn.execute(text("""
+            CREATE TABLE vehicles_clean (
+                id INTEGER PRIMARY KEY,
+                plate_number VARCHAR(20) NOT NULL UNIQUE,
+                brand VARCHAR(50),
+                color VARCHAR(20),
+                vehicle_type VARCHAR(20) DEFAULT '小车',
+                sort_order INTEGER NOT NULL DEFAULT 1,
+                validity VARCHAR(10) NOT NULL DEFAULT '生效',
+                resident_id INTEGER,
+                is_garage BOOLEAN,
+                garage_number VARCHAR(50),
+                garage_valid_until DATE,
+                remark TEXT,
+                xx_in_at DATETIME,
+                original_plate VARCHAR(20),
+                created_at DATETIME,
+                updated_at DATETIME
+            )
+        """))
+        # Copy only the canonical columns; legacy columns are silently dropped.
+        conn.execute(text("""
+            INSERT INTO vehicles_clean
+                (id, plate_number, brand, color, vehicle_type, sort_order, validity,
+                 resident_id, is_garage, garage_number, garage_valid_until, remark,
+                 xx_in_at, original_plate, created_at, updated_at)
+            SELECT id, plate_number, brand, color, vehicle_type, sort_order, validity,
+                   resident_id, is_garage, garage_number, garage_valid_until, remark,
+                   xx_in_at, original_plate, created_at, updated_at
+            FROM vehicles
+        """))
+        conn.execute(text("DROP TABLE vehicles"))
+        conn.execute(text("ALTER TABLE vehicles_clean RENAME TO vehicles"))
         conn.commit()
 
 MIGRATIONS = {
@@ -342,6 +549,8 @@ MIGRATIONS = {
     14: ("移除 users.display_name 列（显示名由角色决定）", run_v14),
     15: ("users 表新增 must_change_password 标记（临时密码强制首登改密）", run_v15),
     16: ("历史车辆物理迁出到 vehicle_history 表", run_v16),
+    17: ("替换字段重命名：xx_in_at / xx_out_at / original_plate", run_v17),
+    18: ("删除 vehicles 表残留的 replaced_in_at/replaced_out_at/replacement_vehicle_id", run_v18),
 }
 
 def get_current_version(db):

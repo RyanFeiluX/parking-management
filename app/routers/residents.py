@@ -64,11 +64,11 @@ def build_resident_detail_context(resident, db, request, user, extra=None):
 
     # History rows now live in vehicle_history; fetch them directly rather
     # than scanning resident.vehicles (which only contains active rows).
-    for h in db.query(VehicleHistory).filter_by(resident_id=resident.id).order_by(VehicleHistory.replaced_out_at.desc()).all():
+    for h in db.query(VehicleHistory).filter_by(resident_id=resident.id).order_by(VehicleHistory.xx_out_at.desc()).all():
         history_vehicles.append({
             "vehicle": h,
             "reason": h.reason,
-            "exited_at": h.replaced_out_at.strftime("%Y-%m-%d") if h.replaced_out_at else None,
+            "exited_at": h.xx_out_at.strftime("%Y-%m-%d") if h.xx_out_at else None,
             "new_plate": h.replacement_plate,
         })
 
@@ -76,17 +76,13 @@ def build_resident_detail_context(resident, db, request, user, extra=None):
         status = calculate_payment_status(vehicle, db)
         latest_payment = vehicle.payments[0] if vehicle.payments else None
 
-        # Replacement info: replaced_in_at non-null means this vehicle was
-        # swapped in; look up the old plate it replaced for display.
+        # Replacement info: xx_in_at non-null means this vehicle was swapped
+        # in. The original plate it replaced is stored directly on the row
+        # (original_plate), so no JOIN back to vehicle_history is needed.
         replaced_in_date = None
-        replaced_from_plate = None
-        if vehicle.replaced_in_at:
-            replaced_in_date = vehicle.replaced_in_at.date()
-            old = db.query(VehicleHistory).filter_by(
-                resident_id=resident.id, replacement_plate=vehicle.plate_number
-            ).order_by(VehicleHistory.replaced_out_at.desc()).first()
-            if old:
-                replaced_from_plate = old.plate_number
+        replaced_from_plate = vehicle.original_plate
+        if vehicle.xx_in_at:
+            replaced_in_date = vehicle.xx_in_at.date()
 
         vehicles_with_status.append({
             "vehicle": vehicle,
