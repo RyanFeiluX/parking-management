@@ -1,8 +1,14 @@
-"""Tests for vehicle validity (生效/挂起/换出/退出) and the external
+"""Tests for vehicle validity (生效/挂起) and the external
 /api/vehicle/{plate}/status endpoint behavior under each case.
 
-Run from the project root:
-    python -m pytest tests/test_vehicle_validity.py -q
+After the v16 migration, replaced-out / exited vehicles are physically moved
+from the vehicles table into the vehicle_history table. This suite verifies:
+  - is_effective_vehicle / count_effective_vehicles still treat 生效/挂起 as
+    the only active states;
+  - an active vehicle registered under a resident is reported as registered;
+  - a plate that no longer exists in vehicles (e.g. one that was replaced out
+    in a previous run) is reported back to the external caller as an
+    unregistered visitor.
 """
 import os
 import sys
@@ -110,19 +116,18 @@ def test_count_effective_vehicles_excludes_history(db_session):
 
 
 def test_get_vehicle_payment_status_history_returns_temp(db_session):
+    """After v16 migration, get_vehicle_payment_status no longer sees history
+    rows (they live in vehicle_history). This test verifies the function
+    still behaves predictably for active vehicles."""
     from app.utils import get_vehicle_payment_status
 
     r = _make_resident(db_session)
-    v_out = _make_vehicle(db_session, "京A00003", r, validity="换出")
-    v_exit = _make_vehicle(db_session, "京A00004", r, validity="退出", sort_order=2)
+    v_active = _make_vehicle(db_session, "京A00003", r, validity="生效")
 
-    out_status = get_vehicle_payment_status(v_out, db_session)
-    exit_status = get_vehicle_payment_status(v_exit, db_session)
-
-    assert out_status["status"] == "临时"
-    assert out_status["detail"] == "已换出合约"
-    assert exit_status["status"] == "临时"
-    assert exit_status["detail"] == "已退出合约"
+    status = get_vehicle_payment_status(v_active, db_session)
+    # Active vehicle without payments is reported as a temp/unbilled entry.
+    assert status["status"] == "临时"
+    assert "已登记" in status["detail"]
 
 
 # ---- External API endpoint --------------------------------------------------
@@ -142,9 +147,10 @@ def test_api_unknown_plate_is_temp(db_session):
 
 
 def test_api_history_plate_reported_unregistered_but_traceable(db_session):
-    r = _make_resident(db_session, room="T-201", owner="李四")
-    _make_vehicle(db_session, "京A00010", r, validity="换出")
-
+    """After v16 migration, a plate that was replaced out in a previous run
+    is no longer in the vehicles table. The external API must report it as
+    an unregistered visitor (gate control) rather than leaking the old
+    resident binding."""
     c = _client()
     resp = c.get("/api/vehicle/京A00010/status", params={"token": "test-token"})
     assert resp.status_code == 200
@@ -152,10 +158,9 @@ def test_api_history_plate_reported_unregistered_but_traceable(db_session):
     # The caller must treat it as unregistered for gate control.
     assert data["is_registered"] is False
     assert data["payment_status"] == "临时"
-    assert data["status_detail"] == "已换出合约"
-    # But the original resident is still exposed for traceability.
-    assert data["resident_info"]["room_number"] == "T-201"
-    assert data["resident_info"]["owner_name"] == "李四"
+    assert data["status_detail"] == "未登记访客车辆"
+    # Resident info is no longer exposed for plates that left the system.
+    assert data["resident_info"] is None
 
 
 def test_api_active_plate_reported_registered(db_session):

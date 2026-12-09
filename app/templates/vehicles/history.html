@@ -1,0 +1,85 @@
+{% extends "base.html" %}
+
+{% block title %}历史车辆{% endblock %}
+{% block header %}历史车辆{% endblock %}
+
+{% block content %}
+<style>
+    .vehicle-list-scroll { max-height: calc(100vh - 220px); overflow-y: auto; }
+</style>
+
+{% if success %}
+<div class="alert alert-success">{{ success }}</div>
+{% endif %}
+
+<div class="row mb-3">
+    <div class="col">
+        <form class="d-flex" method="get" action="/vehicles/history">
+            <input type="text" name="q" class="form-control me-2" placeholder="按房号 / 车牌 / 车主搜索" value="{{ search }}">
+            <button class="btn btn-primary" type="submit">搜索</button>
+            {% if search %}
+            <a href="/vehicles/history" class="btn btn-outline-secondary ms-2">清除</a>
+            {% endif %}
+        </form>
+    </div>
+    <div class="col-auto">
+        <a href="/vehicles/status" class="btn btn-outline-secondary">← 返回车辆状态</a>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header bg-dark text-white">
+        🗂️ 历史车辆 ({{ history_items|length }})
+        <small class="text-light opacity-75 ms-2">仅用于追溯，不可缴费或编辑</small>
+    </div>
+    <div class="card-body vehicle-list-scroll">
+        <table class="table table-striped">
+            <thead>
+                <tr>
+                    <th>房号</th>
+                    <th>车主</th>
+                    <th>车牌号</th>
+                    <th>原因</th>
+                    <th>换出日期</th>
+                    <th>接替新车牌</th>
+                    <th>备注</th>
+                    {% if current_user.role == 'super_admin' %}
+                    <th>操作</th>
+                    {% endif %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for item in history_items %}
+                <tr class="text-muted">
+                    <td>{{ item.room_number }}</td>
+                    <td>{{ item.owner_name }}</td>
+                    <td>{{ item.history.plate_number }}</td>
+                    <td>
+                        {% if item.history.reason == '换出' %}
+                        <span class="badge bg-secondary">换出</span>
+                        {% else %}
+                        <span class="badge bg-dark">退出</span>
+                        {% endif %}
+                    </td>
+                    <td>{{ item.exited_at }}</td>
+                    <td>{{ item.history.replacement_plate or '-' }}</td>
+                    <td>{{ item.history.remark or '-' }}</td>
+                    {% if current_user.role == 'super_admin' %}
+                    <td>
+                        <form action="/vehicles/{{ item.history.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定彻底删除该历史车辆？缴费记录将一并清除。')">
+                            <button type="submit" class="btn btn-sm btn-outline-danger">彻底删除</button>
+                        </form>
+                    </td>
+                    {% endif %}
+                </tr>
+                {% endfor %}
+                {% if not history_items %}
+                <tr>
+                    <td colspan="8" class="text-center text-muted">暂无历史车辆</td>
+                </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+{% endblock %}

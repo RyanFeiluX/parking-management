@@ -72,8 +72,9 @@ async def vehicle_status(request: Request, plate_number: str):
     status_info = get_vehicle_payment_status(vehicle, db)
     temp_rules = json.loads(get_system_setting(db, "temp_parking_rules", "{}"))
 
-    # History vehicles (换出/退出) are traceable but no longer registered.
-    is_history = vehicle.validity in ("换出", "退出")
+    # After the v16 migration, replaced-out / exited vehicles are physically
+    # moved to vehicle_history, so a plate not found in vehicles is reported
+    # back to the external system as an unregistered visitor.
 
     resident_info = None
     if vehicle.resident:
@@ -83,7 +84,7 @@ async def vehicle_status(request: Request, plate_number: str):
         }
 
     temp_history = None
-    if vehicle.resident_id and not is_history:
+    if vehicle.resident_id:
         first_payment = None
         if vehicle.payments:
             first_payment = sorted(vehicle.payments, key=lambda p: p.period_start)[0]
@@ -107,7 +108,7 @@ async def vehicle_status(request: Request, plate_number: str):
     return {
         "plate_number": plate_number,
         "query_time": datetime.now().isoformat(),
-        "is_registered": vehicle.resident_id is not None and not is_history,
+        "is_registered": vehicle.resident_id is not None,
         "resident_info": resident_info,
         "payment_status": status_info["status"],
         "status_start": status_info["status_start"],

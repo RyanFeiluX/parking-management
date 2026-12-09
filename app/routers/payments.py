@@ -103,7 +103,7 @@ async def calculate_amount(request: Request, user: dict = Depends(require_login)
     
     db = request.state.db
     vehicle = db.query(Vehicle).filter_by(plate_number=plate_number).first()
-    
+
     if not vehicle:
         if request.headers.get("x-requested-with") == "XMLHttpRequest":
             return JSONResponse({"error": "车辆不存在"})
@@ -117,7 +117,7 @@ async def calculate_amount(request: Request, user: dict = Depends(require_login)
             "period_start": period_start,
             "today": date.today()
         })
-    
+
     from ..utils import check_period_overlap
     amount_info = calculate_payment_amount(vehicle, period_type, months, db, pause_months)
     warnings = check_period_overlap(vehicle.id, period_start, period_end, db)
@@ -171,7 +171,7 @@ async def pay(request: Request, user: dict = Depends(require_login)):
     
     db = request.state.db
     vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
-    
+
     if not vehicle:
         return templates.TemplateResponse("payments/form.html", {
             "request": request,
@@ -179,7 +179,7 @@ async def pay(request: Request, user: dict = Depends(require_login)):
             "error": "车辆不存在",
             "today": date.today()
         })
-    
+
     if not remark:
         remark = build_contract_remark(vehicle)
     

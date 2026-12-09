@@ -1,9 +1,10 @@
 from sqlalchemy import text
+from datetime import datetime
 
 from .models import SystemSetting
 from .database import SessionLocal
 
-SCHEMA_VERSION = 15
+SCHEMA_VERSION = 16
 
 def run_v3(engine):
     """新增收据日期和收据编号字段"""
@@ -219,6 +220,113 @@ def run_v15(engine):
             conn.execute(text("ALTER TABLE users ADD COLUMN must_change_password BOOLEAN NOT NULL DEFAULT 0"))
         conn.commit()
 
+def run_v16(engine):
+    """Physically move history vehicles (validity in 换出/退出) out of vehicles
+    into a dedicated vehicle_history table, and release their plate numbers.
+
+    Steps (idempotent):
+      1. Create vehicle_history table if missing.
+      2. Backfill payment_records.plate_snapshot for payments of history rows.
+      3. Snapshot each history vehicle row into vehicle_history.
+      4. Delete vehicle_pauses and the history vehicle rows themselves.
+    """
+    with engine.connect() as conn:
+        # 1. Create vehicle_history if missing.
+        conn.execute(text("""
+            CREATE TABLE IF NOT EXISTS vehicle_history (
+                id INTEGER PRIMARY KEY,
+                resident_id INTEGER,
+                plate_number VARCHAR(20) NOT NULL,
+                brand VARCHAR(50),
+                color VARCHAR(20),
+                vehicle_type VARCHAR(20),
+                sort_order INTEGER,
+                remark TEXT,
+                reason VARCHAR(10) NOT NULL,
+                replaced_out_at DATETIME NOT NULL,
+                replaced_in_at DATETIME,
+                replacement_plate VARCHAR(20),
+                vehicle_created_at DATETIME,
+                created_at DATETIME
+            )
+        """))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_resident ON vehicle_history(resident_id)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_plate ON vehicle_history(plate_number)"))
+        conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_out ON vehicle_history(replaced_out_at)"))
+
+        # 2. Add plate_snapshot column to payment_records if missing.
+        cursor = conn.execute(text("PRAGMA table_info(payment_records)"))
+        cols = {row[1] for row in cursor.fetchall()}
+        if "plate_snapshot" not in cols:
+            conn.execute(text("ALTER TABLE payment_records ADD COLUMN plate_snapshot VARCHAR(20)"))
+
+        # 3. Snapshot history vehicles into vehicle_history. Guard against
+        #    re-running when the source vehicles rows were already deleted.
+        #    Match ANY row that is not currently active (生效/挂起). Legacy
+        #    data may carry validity='换出', '退出', or the older '失效'
+        #    marker; excluding only active states catches all of them.
+        cursor = conn.execute(text(
+            "SELECT id, resident_id, plate_number, brand, color, vehicle_type, sort_order, "
+            "remark, validity, replaced_out_at, replaced_in_at, replacement_vehicle_id, created_at "
+            "FROM vehicles WHERE validity NOT IN ('生效','挂起')"
+        ))
+        history_rows = cursor.fetchall()
+
+        for row in history_rows:
+            (vid, resident_id, plate_number, brand, color, vehicle_type, sort_order,
+             remark, validity, replaced_out_at, replaced_in_at, replacement_vehicle_id, created_at) = row
+
+            # Resolve the replacement plate (the new vehicle that took over).
+            replacement_plate = None
+            if replacement_vehicle_id:
+                cur = conn.execute(text(
+                    "SELECT plate_number FROM vehicles WHERE id = :id"
+                ), {"id": replacement_vehicle_id})
+                r = cur.fetchone()
+                if r:
+                    replacement_plate = r[0]
+
+            # Backfill payment_records.plate_snapshot for this vehicle.
+            conn.execute(text(
+                "UPDATE payment_records SET plate_snapshot = :plate WHERE vehicle_id = :vid AND plate_snapshot IS NULL"
+            ), {"plate": plate_number, "vid": vid})
+
+            # Reason: a successor vehicle (replacement_plate) means this row
+            # was swapped out (换出). Legacy rows marked '失效' or '退出' with
+            # no successor are voluntary exits (退出).
+            reason = "换出" if replacement_plate else "退出"
+            out_at = replaced_out_at or created_at
+            conn.execute(text("""
+                INSERT INTO vehicle_history
+                    (resident_id, plate_number, brand, color, vehicle_type, sort_order,
+                     remark, reason, replaced_out_at, replaced_in_at, replacement_plate,
+                     vehicle_created_at, created_at)
+                VALUES
+                    (:resident_id, :plate_number, :brand, :color, :vehicle_type, :sort_order,
+                     :remark, :reason, :replaced_out_at, :replaced_in_at, :replacement_plate,
+                     :vehicle_created_at, :created_at)
+            """), {
+                "resident_id": resident_id,
+                "plate_number": plate_number,
+                "brand": brand,
+                "color": color,
+                "vehicle_type": vehicle_type,
+                "sort_order": sort_order,
+                "remark": remark,
+                "reason": reason,
+                "replaced_out_at": out_at,
+                "replaced_in_at": replaced_in_at,
+                "replacement_plate": replacement_plate,
+                "vehicle_created_at": created_at,
+                "created_at": datetime.now(),
+            })
+
+            # 4. Remove child pauses and the vehicle row itself.
+            conn.execute(text("DELETE FROM vehicle_pauses WHERE vehicle_id = :vid"), {"vid": vid})
+            conn.execute(text("DELETE FROM vehicles WHERE id = :vid"), {"vid": vid})
+
+        conn.commit()
+
 MIGRATIONS = {
     3: ("新增 receipt_date 和 receipt_number 字段", run_v3),
     4: ("将 paid_at 重命名为 paid_on", run_v4),
@@ -233,6 +341,7 @@ MIGRATIONS = {
     13: ("vehicles.status 改名 vehicles.validity 并回填取值", run_v13),
     14: ("移除 users.display_name 列（显示名由角色决定）", run_v14),
     15: ("users 表新增 must_change_password 标记（临时密码强制首登改密）", run_v15),
+    16: ("历史车辆物理迁出到 vehicle_history 表", run_v16),
 }
 
 def get_current_version(db):

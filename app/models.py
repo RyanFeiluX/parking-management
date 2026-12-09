@@ -68,11 +68,9 @@ class Vehicle(Base):
     color = Column(String(20))
     vehicle_type = Column(String(20), default="小车")
     sort_order = Column(Integer, nullable=False, default=1)
-    # Contract-side validity of a vehicle row:
-    #   生效  - currently registered under a resident and used for billing
-    #   挂起  - contract paused mid-term, still counts toward the resident cap
-    #   换出  - replaced-out old plate, still linked to original resident (history only)
-    #   退出  - voluntarily exited contract, still linked to original resident (history only)
+    # Contract-side validity of a vehicle row. After the history migration
+    # (v16) this column only ever holds 生效 / 挂起; replaced-out / exited
+    # rows are physically moved into vehicle_history and deleted from here.
     validity = Column(String(10), default="生效", nullable=False)
     resident_id = Column(Integer, ForeignKey("residents.id"), nullable=True)
     # 车库属性
@@ -88,6 +86,31 @@ class Vehicle(Base):
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
     resident = relationship("Resident", back_populates="vehicles")
     payments = relationship("PaymentRecord", back_populates="vehicle", order_by=desc("period_start"))
+
+class VehicleHistory(Base):
+    """Snapshot of a vehicle that left a resident's contract via replace/exit.
+
+    Unlike vehicles.plate_number, this table intentionally does NOT enforce a
+    unique constraint on plate_number: the same plate can be swapped out,
+    re-registered, and swapped out again, producing multiple rows that are
+    all kept for traceability. Indexed by (resident_id, plate_number,
+    replaced_out_at) so each exit event is individually addressable.
+    """
+    __tablename__ = "vehicle_history"
+    id = Column(Integer, primary_key=True)
+    resident_id = Column(Integer, ForeignKey("residents.id"), nullable=True, index=True)
+    plate_number = Column(String(20), nullable=False, index=True)
+    brand = Column(String(50))
+    color = Column(String(20))
+    vehicle_type = Column(String(20), default="小车")
+    sort_order = Column(Integer)
+    remark = Column(Text)
+    reason = Column(String(10), nullable=False)  # 换出 / 退出
+    replaced_out_at = Column(DateTime, nullable=False, index=True)
+    replaced_in_at = Column(DateTime, nullable=True)
+    replacement_plate = Column(String(20), nullable=True)  # plate that took over the slot
+    vehicle_created_at = Column(DateTime, nullable=True)  # original vehicles.created_at snapshot
+    created_at = Column(DateTime, default=datetime.now)
 
 class FeeTier(Base):
     __tablename__ = "fee_tiers"
@@ -133,6 +156,10 @@ class PaymentRecord(Base):
     paid_on = Column(Date, default=date.today)
     receipt_date = Column(Date, nullable=False, default=date.today)
     receipt_number = Column(String(50), nullable=False, default="")
+    # Plate snapshot at payment time. Backfilled when the owning vehicle row
+    # is physically moved into vehicle_history; keeps payment history
+    # attributable to a plate even after the vehicle row is deleted.
+    plate_snapshot = Column(String(20), nullable=True)
     vehicle = relationship("Vehicle", back_populates="payments")
     operator = relationship("User")
     invoice = relationship("Invoice", back_populates="payments")

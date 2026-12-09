@@ -65,16 +65,9 @@ def get_vehicle_payment_status(vehicle, db):
     grace_days = int(get_system_setting(db, "grace_period_days", "15"))
     today = date.today()
 
-    # History vehicles (replaced-out or voluntarily exited) stay linked to the
-    # original resident for traceability but must never be billed as active.
-    if vehicle.validity in ("换出", "退出"):
-        detail = "已换出合约" if vehicle.validity == "换出" else "已退出合约"
-        return {
-            "status": "临时",
-            "status_start": None,
-            "status_end": None,
-            "detail": detail,
-        }
+    # History vehicles no longer live in the vehicles table after the v16
+    # migration; replaced-out / exited rows are physically stored in
+    # vehicle_history and never reach this function.
 
     # 检查今天是否在暂停区间内（排除已被后续缴费填补的暂停）
     pause = db.query(VehiclePause).filter(

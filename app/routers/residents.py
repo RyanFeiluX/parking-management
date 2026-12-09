@@ -3,7 +3,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.orm import Session
 from datetime import datetime
 
-from ..models import Resident, Vehicle, PaymentRecord, Invoice, OperationLog, BillingStrategy
+from ..models import Resident, Vehicle, VehicleHistory, PaymentRecord, Invoice, OperationLog, BillingStrategy
 from ..deps import require_role, require_login
 from ..utils import generate_room_number, get_area_options, resolve_resident_strategy_id, get_resident_max_vehicles, count_effective_vehicles
 from ..jinja import templates
@@ -30,9 +30,9 @@ def calculate_payment_status(vehicle, db):
 def build_resident_list_context(db):
     """Build the resident list rows with vehicle/expired counts.
 
-    Vehicle counts only include currently-effective vehicles (validity in
-    生效/挂起). History rows (换出/退出) stay linked to the resident for
-    traceability but are excluded from both counts and expired buckets.
+    After the history migration (v16), the vehicles table only holds active
+    rows (生效/挂起), so expired counting no longer needs an explicit
+    validity filter.
     """
     residents = db.query(Resident).all()
     resident_data = []
@@ -40,8 +40,6 @@ def build_resident_list_context(db):
         vehicle_count = count_effective_vehicles(db, r.id)
         expired_count = 0
         for v in r.vehicles:
-            if v.validity not in ("生效", "挂起"):
-                continue
             status = calculate_payment_status(v, db)
             if status["status"] == "过期":
                 expired_count += 1
@@ -63,32 +61,30 @@ def build_resident_detail_context(resident, db, request, user, extra=None):
     """
     vehicles_with_status = []
     history_vehicles = []
-    for vehicle in resident.vehicles:
-        # History rows (换出/退出) go to a separate block for traceability.
-        if vehicle.validity in ("换出", "退出"):
-            new_plate = None
-            if vehicle.replacement_vehicle_id:
-                new_v = db.query(Vehicle).filter_by(id=vehicle.replacement_vehicle_id).first()
-                if new_v:
-                    new_plate = new_v.plate_number
-            history_vehicles.append({
-                "vehicle": vehicle,
-                "reason": "换出" if vehicle.validity == "换出" else "退出",
-                "exited_at": vehicle.replaced_out_at.strftime("%Y-%m-%d") if vehicle.replaced_out_at else None,
-                "new_plate": new_plate,
-            })
-            continue
 
+    # History rows now live in vehicle_history; fetch them directly rather
+    # than scanning resident.vehicles (which only contains active rows).
+    for h in db.query(VehicleHistory).filter_by(resident_id=resident.id).order_by(VehicleHistory.replaced_out_at.desc()).all():
+        history_vehicles.append({
+            "vehicle": h,
+            "reason": h.reason,
+            "exited_at": h.replaced_out_at.strftime("%Y-%m-%d") if h.replaced_out_at else None,
+            "new_plate": h.replacement_plate,
+        })
+
+    for vehicle in resident.vehicles:
         status = calculate_payment_status(vehicle, db)
         latest_payment = vehicle.payments[0] if vehicle.payments else None
 
         # Replacement info: replaced_in_at non-null means this vehicle was
-        # swapped in; look up the old vehicle it replaced for display.
+        # swapped in; look up the old plate it replaced for display.
         replaced_in_date = None
         replaced_from_plate = None
         if vehicle.replaced_in_at:
             replaced_in_date = vehicle.replaced_in_at.date()
-            old = db.query(Vehicle).filter_by(replacement_vehicle_id=vehicle.id).first()
+            old = db.query(VehicleHistory).filter_by(
+                resident_id=resident.id, replacement_plate=vehicle.plate_number
+            ).order_by(VehicleHistory.replaced_out_at.desc()).first()
             if old:
                 replaced_from_plate = old.plate_number
 
@@ -159,8 +155,6 @@ async def list_residents(request: Request, user: dict = Depends(require_login)):
         vehicle_count = count_effective_vehicles(db, r.id)
         expired_count = 0
         for v in r.vehicles:
-            if v.validity not in ("生效", "挂起"):
-                continue
             status = calculate_payment_status(v, db)
             if status["status"] == "过期":
                 expired_count += 1
