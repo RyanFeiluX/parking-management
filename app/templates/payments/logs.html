@@ -12,6 +12,7 @@
     .filter-col-text { flex: 0 0 135px; }
     .filter-col-select { flex: 0 0 130px; }
     .merge-btn { padding-top: 0.05rem; padding-bottom: 0.05rem; line-height: 1.1; }
+    .invoice-apply-btn { padding-top: 0.05rem; padding-bottom: 0.05rem; line-height: 1.1; }
     .table-scroll tbody td { padding-top: 0.25rem; padding-bottom: 0.25rem; }
     .pause-toggle-wrap { display: flex; align-items: center; margin-left: 1.25rem; }
     .pause-toggle-label { display: flex; align-items: center; gap: 4px; margin: 0; font-size: 0.85rem; cursor: pointer; white-space: nowrap; }
@@ -120,7 +121,7 @@
                                 {% elif item.payment.amount <= 0 %}
                                 <span class="text-muted small">零元缴费不支持开票</span>
                                 {% else %}
-                                <a href="/invoices/create?payment_ids={{ item.payment.id }}" class="btn btn-sm btn-outline-primary">申请开票</a>
+                                <a href="/invoices/create?payment_ids={{ item.payment.id }}" class="btn btn-sm btn-outline-primary invoice-apply-btn">申请开票</a>
                                 {% endif %}
                             </td>
                         </tr>
