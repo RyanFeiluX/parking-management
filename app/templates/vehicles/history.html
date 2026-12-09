@@ -6,6 +6,8 @@
 {% block content %}
 <style>
     .vehicle-list-scroll { max-height: calc(100vh - 220px); overflow-y: auto; }
+    /* Compact search button: match payments page filter button height, prevent label wrap */
+    .search-submit-btn { padding-top: 0.25rem; padding-bottom: 0.25rem; line-height: 1.1; white-space: nowrap; min-width: 4.5rem; }
 </style>
 
 {% if success %}
@@ -16,7 +18,7 @@
     <div class="col">
         <form class="d-flex" method="get" action="/vehicles/history">
             <input type="text" name="q" class="form-control me-2" placeholder="按房号 / 车牌 / 车主搜索" value="{{ search }}">
-            <button class="btn btn-primary" type="submit">搜索</button>
+            <button class="btn btn-primary search-submit-btn" type="submit">搜索</button>
             {% if search %}
             <a href="/vehicles/history" class="btn btn-outline-secondary ms-2">清除</a>
             {% endif %}
