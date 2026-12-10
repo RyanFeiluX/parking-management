@@ -82,10 +82,10 @@
                         </li>
                         {% endif %}
                         <li class="nav-item">
-                            <a class="nav-link {% if '/payments' in request.url.path %}active{% endif %}" href="/payments">💳 代收费</a>
+                            <a class="nav-link {% if request.url.path == '/payments' or request.url.path == '/payments/' %}active{% endif %}" href="/payments">💳 代收费</a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link {% if '/payments/logs' in request.url.path %}active{% endif %}" href="/payments/logs">📋 缴费记录</a>
+                            <a class="nav-link {% if request.url.path.startswith('/payments/') and request.url.path != '/payments/' %}active{% endif %}" href="/payments/logs">📋 缴费记录</a>
                         </li>
                         <li class="nav-item">
                             <a class="nav-link {% if '/vehicles/status' in request.url.path %}active{% endif %}" href="/vehicles/status">🚗 车辆状态</a>
