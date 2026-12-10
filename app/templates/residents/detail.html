@@ -4,7 +4,7 @@
 
 {% block header %}
 <div class="d-flex align-items-center">
-    <a href="/residents" class="btn btn-sm btn-outline-secondary me-3" title="返回住户管理">
+    <a href="/residents" id="backBtn" class="btn btn-sm btn-outline-secondary me-3" title="返回上一页">
         ← 返回
     </a>
     <h1 class="h2 mb-0">住户详情</h1>
@@ -744,5 +744,20 @@ function deleteCharReplace() {
     input.value = input.value.slice(0, -1);
     input.focus();
 }
+
+// Back button: prefer browser history; fall back to the residents list when
+// the page was opened directly (no history to go back to).
+document.addEventListener('DOMContentLoaded', function() {
+    var backBtn = document.getElementById('backBtn');
+    if (!backBtn) return;
+    backBtn.addEventListener('click', function(e) {
+        e.preventDefault();
+        if (window.history.length > 1) {
+            window.history.back();
+        } else {
+            window.location.href = '/residents';
+        }
+    });
+});
 </script>
 {% endblock %}

@@ -4,7 +4,7 @@
 
 {% block header %}
 <div class="d-flex align-items-center">
-    <a href="/payments/logs" class="btn btn-sm btn-outline-secondary me-3" title="返回缴费记录">
+    <a href="/payments/logs" id="backBtn" class="btn btn-sm btn-outline-secondary me-3" title="返回上一页">
         ← 返回缴费记录
     </a>
     <h1 class="h2 mb-0 me-3">缴费详情</h1>
@@ -216,4 +216,23 @@
     {% endif %}
 </div>
 </div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// Back button: prefer browser history; fall back to the payment logs page
+// when the page was opened directly (no history to go back to).
+document.addEventListener('DOMContentLoaded', function() {
+    var backBtn = document.getElementById('backBtn');
+    if (!backBtn) return;
+    backBtn.addEventListener('click', function(e) {
+        e.preventDefault();
+        if (window.history.length > 1) {
+            window.history.back();
+        } else {
+            window.location.href = '/payments/logs';
+        }
+    });
+});
+</script>
 {% endblock %}
