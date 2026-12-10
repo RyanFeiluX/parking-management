@@ -408,6 +408,15 @@ async def move_down(request: Request, vehicle_id: int, user: dict = Depends(requ
 async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depends(require_role("admin", "super_admin"))):
     """Replace a vehicle: a new plate takes over the slot; the old vehicle
     is snapshotted into vehicle_history and physically deleted from vehicles.
+
+    Eligibility rule: only a vehicle currently in "合约" (包月合约有效),
+    "免费" (车库有效期内), or "暂停" (合约暂停期内) status can be replaced.
+    暂停 is allowed because the paused vehicle carries an active contract with
+    a future pause_end, which the new vehicle inherits via inherited_pause_end.
+    Vehicles with no active right (临时 / 过期) must use 退出 instead. The
+    incoming plate must also not exist in the vehicles table at all: there is
+    no "接管访客" path, because 临时 visitors have no contract semantics to
+    merge with.
     """
     db = request.state.db
     old_vehicle = db.query(Vehicle).filter_by(id=vehicle_id).first()
@@ -422,14 +431,28 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
         return templates.TemplateResponse("residents/detail.html",
             build_resident_detail_context(resident, db, request, user, extra={"error": msg}))
 
-    # 新车牌若已存在：
-    # - 生效中（resident_id 非空且 validity in 生效/挂起）→ 拒绝
-    # - 未登记访客（resident_id 空）→ 允许接管
-    existing = db.query(Vehicle).filter_by(plate_number=new_plate).first()
-    if existing and existing.resident_id is not None and existing.validity in ("生效", "挂起"):
+    # Eligibility: replacement exists to hand over an active contract (for
+    # 包月车), an active garage right (for 车库车), or an active contract
+    # that is currently paused (暂停 car inherits pause_end). Anything else —
+    # 临时 (未缴费 / 宽限期 / 访客) and 过期 — has no active right to
+    # inherit, so the operator should use 退出 instead.
+    from ..utils import get_vehicle_payment_status
+    old_status = get_vehicle_payment_status(old_vehicle, db)
+    ELIGIBLE = ("合约", "免费", "暂停")
+    if old_status["status"] not in ELIGIBLE:
         return templates.TemplateResponse("residents/detail.html",
             build_resident_detail_context(resident, db, request, user,
-                extra={"error": "车牌号已存在（当前为生效车辆）"}))
+                extra={"error": f"仅「合约」「免费（车库有效期内）」「暂停」状态的车辆可替换（当前状态：{old_status['status']}）；其他状态请使用退出"}))
+
+    # Incoming plate must not exist. Previously this flow allowed "接管" an
+    # unregistered visitor row; that path is removed because visitors have no
+    # contract to merge with and their own payments would pollute the
+    # inherited state.
+    existing = db.query(Vehicle).filter_by(plate_number=new_plate).first()
+    if existing:
+        return templates.TemplateResponse("residents/detail.html",
+            build_resident_detail_context(resident, db, request, user,
+                extra={"error": "车牌号已存在，替换仅接受全新车牌"}))
 
     brand = form_data.get("brand")
     color = form_data.get("color")
@@ -440,43 +463,47 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     # history row's xx_out_at, so the two tables can be joined on it.
     now = datetime.now()
 
-    if existing:
-        # 接管未登记访客记录：保留缴费历史，绑定到新住户并标记替换入时间
-        new_vehicle = existing
-        new_vehicle.resident_id = resident.id
-        new_vehicle.sort_order = old_vehicle.sort_order  # 继承车辆编号
-        new_vehicle.xx_in_at = now
-        new_vehicle.original_plate = old_vehicle.plate_number  # 顶替掉的旧车牌
-        new_vehicle.validity = "生效"
-        if brand:
-            new_vehicle.brand = brand
-        if color:
-            new_vehicle.color = color
-        new_vehicle.vehicle_type = vehicle_type
-        if remark:
-            new_vehicle.remark = remark
-        # 车库属性随编号位置转移给新车
-        new_vehicle.is_garage = old_vehicle.is_garage
-        new_vehicle.garage_number = old_vehicle.garage_number
-        new_vehicle.garage_valid_until = old_vehicle.garage_valid_until
-    else:
-        # 数据库中不存在该车牌：正常新建
-        new_vehicle = Vehicle(
-            plate_number=new_plate,
-            brand=brand,
-            color=color,
-            vehicle_type=vehicle_type,
-            sort_order=old_vehicle.sort_order,  # 继承车辆编号
-            resident_id=old_vehicle.resident_id,
-            is_garage=old_vehicle.is_garage,  # 车库随编号位置转移
-            garage_number=old_vehicle.garage_number,
-            garage_valid_until=old_vehicle.garage_valid_until,
-            remark=remark,
-            xx_in_at=now,
-            original_plate=old_vehicle.plate_number,
-            validity="生效",
-        )
-        db.add(new_vehicle)
+    # Snapshot the old vehicle's current contract end (max period_end) and
+    # any active pause_end. The new vehicle row has no own PaymentRecord yet;
+    # get_vehicle_payment_status falls back to these columns so the operator
+    # does not see "未缴费" the moment a contract is swapped in.
+    old_paid_to = max((p.period_end for p in old_vehicle.payments), default=None)
+    old_pause_end = None
+    from sqlalchemy import exists as sa_exists
+    active_pause = db.query(VehiclePause).filter(
+        VehiclePause.vehicle_id == old_vehicle.id,
+        VehiclePause.pause_start <= now.date(),
+        VehiclePause.pause_end >= now.date(),
+        ~sa_exists().where(
+            PaymentRecord.vehicle_id == VehiclePause.vehicle_id,
+            PaymentRecord.id != VehiclePause.payment_id,
+            PaymentRecord.period_start <= VehiclePause.pause_start,
+            PaymentRecord.period_end >= VehiclePause.pause_end,
+        ),
+    ).first()
+    if active_pause:
+        old_pause_end = active_pause.pause_end
+
+    # Incoming plate is guaranteed fresh (existing rejected above), so there
+    # is only the "正常新建" path.
+    new_vehicle = Vehicle(
+        plate_number=new_plate,
+        brand=brand,
+        color=color,
+        vehicle_type=vehicle_type,
+        sort_order=old_vehicle.sort_order,  # 继承车辆编号
+        resident_id=old_vehicle.resident_id,
+        is_garage=old_vehicle.is_garage,  # 车库随编号位置转移
+        garage_number=old_vehicle.garage_number,
+        garage_valid_until=old_vehicle.garage_valid_until,
+        remark=remark,
+        xx_in_at=now,
+        original_plate=old_vehicle.plate_number,
+        validity="生效",
+        inherited_paid_to=old_paid_to,
+        inherited_pause_end=old_pause_end,
+    )
+    db.add(new_vehicle)
 
     db.flush()  # 获得新车辆 id
 
@@ -498,16 +525,15 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     )
     db.add(history_row)
 
-    # Backfill snapshot columns on the old vehicle's payment rows; drop its
-    # pauses; then delete the vehicle row. original_vehicle_id /
-    # original_resident_id are the stable keys used for ownership resolution
-    # going forward; plate_snapshot stays as a display-only field.
+    # Backfill snapshot columns on the old vehicle's payment rows; keep its
+    # pauses for audit (the replaced vehicle's pause timeline is now recorded
+    # via the new vehicle's inherited_pause_end, but the original VehiclePause
+    # rows remain queryable for historical reporting).
     db.query(PaymentRecord).filter_by(vehicle_id=old_vehicle.id).update({
         PaymentRecord.plate_snapshot: old_vehicle.plate_number,
         PaymentRecord.original_vehicle_id: old_vehicle.id,
         PaymentRecord.original_resident_id: old_vehicle.resident_id,
     })
-    db.query(VehiclePause).filter_by(vehicle_id=old_vehicle.id).delete()
     db.delete(old_vehicle)
 
     db.commit()

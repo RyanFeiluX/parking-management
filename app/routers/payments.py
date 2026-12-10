@@ -256,6 +256,12 @@ async def pay(request: Request, user: dict = Depends(require_login)):
     
     db.add(payment)
     db.flush()
+
+    # Once this vehicle has its own PaymentRecord, any inherited contract
+    # state (from a prior 换入) is no longer authoritative — clear it so
+    # get_vehicle_payment_status reads the vehicle's actual payments instead.
+    vehicle.inherited_paid_to = None
+    vehicle.inherited_pause_end = None
     
     # 创建暂停记录
     if pause_start and pause_months > 0:

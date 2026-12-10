@@ -69,7 +69,12 @@ def get_vehicle_payment_status(vehicle, db):
     # migration; replaced-out / exited rows are physically stored in
     # vehicle_history and never reach this function.
 
-    # 检查今天是否在暂停区间内（排除已被后续缴费填补的暂停）
+    # Pause resolution priority:
+    #   1. an own VehiclePause record (vehicle.pause via relationship rows)
+    #   2. inherited_pause_end (snapshot of the replaced-out vehicle's active
+    #      pause, written at 换入 time).
+    # A 换入 vehicle with no own VehiclePause row inherits the replaced
+    # vehicle's pause window so the contract lifecycle is continuous.
     pause = db.query(VehiclePause).filter(
         VehiclePause.vehicle_id == vehicle.id,
         VehiclePause.pause_start <= today,
@@ -87,6 +92,19 @@ def get_vehicle_payment_status(vehicle, db):
             "status_start": pause.pause_start.isoformat(),
             "status_end": pause.pause_end.isoformat(),
             "detail": f"暂停中（{pause.pause_start}~{pause.pause_end}）"
+        }
+
+    # Inherited pause fallback: if this is a 换入 vehicle with no own pause
+    # row but carries an inherited_pause_end that is still in the future,
+    # treat it as paused until that date. We approximate the pause_start as
+    # today because we only snapshot the end; the original pause_start is
+    # preserved on the replaced vehicle's VehiclePause row for audit.
+    if getattr(vehicle, "inherited_pause_end", None) and vehicle.inherited_pause_end >= today:
+        return {
+            "status": "暂停",
+            "status_start": today.isoformat(),
+            "status_end": vehicle.inherited_pause_end.isoformat(),
+            "detail": f"暂停中（继承自换出车辆，至{vehicle.inherited_pause_end.strftime('%Y-%m-%d')}）"
         }
     
     # 检查是否是车库车
@@ -133,6 +151,38 @@ def get_vehicle_payment_status(vehicle, db):
         }
     
     if not vehicle.payments:
+        # Inherited paid_to fallback: a 换入 vehicle has no own payments yet.
+        # If it carries an inherited_paid_to snapshot of the replaced-out
+        # vehicle's contract end, treat that as its effective paid_to so the
+        # operator sees "合约至 YYYY-MM-DD" instead of "未缴费".
+        inherited_paid_to = getattr(vehicle, "inherited_paid_to", None)
+        if inherited_paid_to:
+            days_past = (today - inherited_paid_to).days
+            if inherited_paid_to >= today:
+                return {
+                    "status": "合约",
+                    "status_start": None,
+                    "status_end": inherited_paid_to.isoformat(),
+                    "detail": f"合约至{inherited_paid_to.strftime('%Y-%m-%d')}（继承自换出车辆）"
+                }
+            elif days_past <= grace_days:
+                grace_end = inherited_paid_to + timedelta(days=grace_days)
+                remaining_days = (grace_end - today).days
+                return {
+                    "status": "临时",
+                    "status_start": (inherited_paid_to + timedelta(days=1)).isoformat(),
+                    "status_end": grace_end.isoformat(),
+                    "detail": f"到期，宽限期内(还剩{remaining_days}天)"
+                }
+            else:
+                expired_since = inherited_paid_to + timedelta(days=grace_days + 1)
+                expired_days = (today - expired_since).days
+                return {
+                    "status": "过期",
+                    "status_start": expired_since.isoformat(),
+                    "status_end": None,
+                    "detail": f"已过期{expired_days}天"
+                }
         return {
             "status": "临时",
             "status_start": None,

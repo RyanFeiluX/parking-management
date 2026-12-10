@@ -4,7 +4,7 @@ from datetime import datetime
 from .models import SystemSetting
 from .database import SessionLocal
 
-SCHEMA_VERSION = 20
+SCHEMA_VERSION = 21
 
 def run_v3(engine):
     """新增收据日期和收据编号字段"""
@@ -688,6 +688,23 @@ def run_v20(engine):
 
         conn.commit()
 
+def run_v21(engine):
+    """Add inherited_paid_to / inherited_pause_end to vehicles.
+
+    These columns snapshot the replaced-out vehicle's current contract end
+    and active pause end at the moment of 换入. The new vehicle row has no
+    own PaymentRecord yet, so get_vehicle_payment_status falls back to these
+    fields instead of reporting "未缴费".
+    """
+    with engine.connect() as conn:
+        cursor = conn.execute(text("PRAGMA table_info(vehicles)"))
+        cols = {row[1] for row in cursor.fetchall()}
+        if "inherited_paid_to" not in cols:
+            conn.execute(text("ALTER TABLE vehicles ADD COLUMN inherited_paid_to DATE"))
+        if "inherited_pause_end" not in cols:
+            conn.execute(text("ALTER TABLE vehicles ADD COLUMN inherited_pause_end DATE"))
+        conn.commit()
+
 MIGRATIONS = {
     3: ("新增 receipt_date 和 receipt_number 字段", run_v3),
     4: ("将 paid_at 重命名为 paid_on", run_v4),
@@ -707,6 +724,7 @@ MIGRATIONS = {
     18: ("删除 vehicles 表残留的 replaced_in_at/replaced_out_at/replacement_vehicle_id", run_v18),
     19: ("payment_records / vehicle_history 增加稳定 ID 快照列（original_vehicle_id/original_resident_id）", run_v19),
     20: ("vehicles / residents 表重建为 AUTOINCREMENT，避免 id 复用陷阱", run_v20),
+    21: ("vehicles 表新增 inherited_paid_to / inherited_pause_end，支持换入时状态继承", run_v21),
 }
 
 def get_current_version(db):

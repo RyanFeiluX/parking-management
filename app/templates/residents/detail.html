@@ -189,10 +189,12 @@
                                 <a href="/vehicles/{{ item.vehicle.id }}/edit" class="btn btn-sm btn-info">编辑</a>
                                 {% if resident.is_special %}
                                     {% if current_user.role == 'super_admin' %}
+                                    {% if item.status.status in ['合约', '免费', '暂停'] %}
                                     <button type="button" class="btn btn-sm btn-warning"
                                             onclick="openReplaceModal({{ item.vehicle.id }}, '{{ item.vehicle.plate_number }}', {{ item.vehicle.sort_order }})">
                                         替换
                                     </button>
+                                    {% endif %}
                                     <form action="/vehicles/{{ item.vehicle.id }}/exit" method="post" class="d-inline" onsubmit="return confirm('确定将该车辆退出合约？退出后将转入历史区块。')">
                                         <button type="submit" class="btn btn-sm btn-outline-secondary">退出</button>
                                     </form>
@@ -210,10 +212,12 @@
                                     {% endif %}
                                 {% else %}
                                     {% if current_user.role in ['admin', 'super_admin'] %}
+                                    {% if item.status.status in ['合约', '免费', '暂停'] %}
                                     <button type="button" class="btn btn-sm btn-warning"
                                             onclick="openReplaceModal({{ item.vehicle.id }}, '{{ item.vehicle.plate_number }}', {{ item.vehicle.sort_order }})">
                                         替换
                                     </button>
+                                    {% endif %}
                                     <form action="/vehicles/{{ item.vehicle.id }}/exit" method="post" class="d-inline" onsubmit="return confirm('确定将该车辆退出合约？退出后将转入历史区块。')">
                                         <button type="submit" class="btn btn-sm btn-outline-secondary">退出</button>
                                     </form>
@@ -717,7 +721,7 @@ function toggleGarageNumber() {
 function openReplaceModal(vehicleId, plate, sortOrder) {
     document.getElementById('replaceForm').action = '/vehicles/' + vehicleId + '/replace';
     document.getElementById('replaceHint').textContent =
-        '将替换车辆编号 ' + sortOrder + ' 的原车 ' + plate + '。原车将变为未登记访客车辆，缴费历史保留。';
+        '将替换车辆编号 ' + sortOrder + ' 的原车 ' + plate + '。原车归档到历史记录，新车继承当前合约/车库/暂停权益。仅接受全新车牌。';
     document.getElementById('replacePlateInput').value = '';
     document.getElementById('replaceBrand').value = '';
     document.getElementById('replaceColor').value = '';

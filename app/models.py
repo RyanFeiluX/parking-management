@@ -97,6 +97,15 @@ class Vehicle(Base):
     # the replaced vehicle no longer lives in this table).
     xx_in_at = Column(DateTime, nullable=True)
     original_plate = Column(String(20), nullable=True)
+    # Contract / pause state inherited from the replaced-out vehicle at the
+    # moment of 换入. Meaningful ONLY when xx_in_at IS NOT NULL: the new vehicle
+    # has no own PaymentRecord yet, so we snapshot the replaced vehicle's
+    # current paid_to (max period_end) and any active pause_end here.
+    # get_vehicle_payment_status falls back to these columns when the vehicle
+    # has no own payments. Cleared automatically once this vehicle generates
+    # its own PaymentRecord so the inherited view does not drift from fact.
+    inherited_paid_to = Column(Date, nullable=True)
+    inherited_pause_end = Column(Date, nullable=True)
     created_at = Column(DateTime, default=datetime.now)
     updated_at = Column(DateTime, default=datetime.now, onupdate=datetime.now)
     resident = relationship("Resident", back_populates="vehicles")
