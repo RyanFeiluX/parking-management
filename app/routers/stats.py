@@ -36,7 +36,19 @@ async def stats_dashboard(request: Request, user: dict = Depends(require_login))
         elif status["status"] == "过期":
             expired_count += 1
     
-    resident_count = db.query(Resident).count()
+    # Resident distribution:
+    #   ordinary  = is_special=False  (regular households)
+    #   special_active = is_special=True & status='有效'
+    #   special_deactivated = is_special=True & status='失效' (tombstone,
+    #     waiting for super_admin hard-deletion)
+    ordinary_resident_count = db.query(Resident).filter(Resident.is_special == False).count()
+    special_active_count = db.query(Resident).filter(
+        Resident.is_special == True, Resident.status == "有效"
+    ).count()
+    deactivated_special_count = db.query(Resident).filter(
+        Resident.is_special == True, Resident.status == "失效"
+    ).count()
+    active_resident_count = ordinary_resident_count + special_active_count
     vehicle_count = len(vehicles)
     user_count = db.query(User).filter_by(is_active=True).count()
     
@@ -85,7 +97,10 @@ async def stats_dashboard(request: Request, user: dict = Depends(require_login))
     return templates.TemplateResponse("stats/dashboard.html", {
         "request": request,
         "current_user": user,
-        "resident_count": resident_count or 0,
+        "resident_count": active_resident_count or 0,
+        "ordinary_resident_count": ordinary_resident_count or 0,
+        "special_active_count": special_active_count or 0,
+        "deactivated_special_count": deactivated_special_count or 0,
         "vehicle_count": vehicle_count or 0,
         "user_count": user_count or 0,
         "free_count": free_count or 0,

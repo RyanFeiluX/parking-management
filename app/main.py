@@ -216,7 +216,16 @@ async def index(request: Request):
         elif status["status"] == "过期":
             expired_count += 1
     
-    resident_count = db.query(Resident).count()
+    # Resident distribution split: ordinary vs special-active vs special-deactivated
+    # (the deactivated rows are tombstones waiting for super_admin hard-deletion).
+    ordinary_resident_count = db.query(Resident).filter(Resident.is_special == False).count()
+    special_active_count = db.query(Resident).filter(
+        Resident.is_special == True, Resident.status == "有效"
+    ).count()
+    deactivated_special_count = db.query(Resident).filter(
+        Resident.is_special == True, Resident.status == "失效"
+    ).count()
+    resident_count = ordinary_resident_count + special_active_count
     vehicle_count = len(vehicles)
     
     monthly_payment = db.query(PaymentRecord).filter(
@@ -233,6 +242,9 @@ async def index(request: Request):
         "request": request,
         "current_user": current_user,
         "resident_count": resident_count,
+        "ordinary_resident_count": ordinary_resident_count,
+        "special_active_count": special_active_count,
+        "deactivated_special_count": deactivated_special_count,
         "vehicle_count": vehicle_count,
         "free_count": free_count,
         "paused_count": paused_count,
