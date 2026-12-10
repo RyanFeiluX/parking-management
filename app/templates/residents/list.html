@@ -8,6 +8,35 @@
     /* Keep the list scrollable within its own container instead of stretching the page */
     .table-scroll { max-height: calc(100vh - 280px); overflow-y: auto; overflow-x: auto; }
     .table-scroll thead th { position: sticky; top: 0; background: white; z-index: 1; }
+    /* Row hover highlight */
+    .table tbody tr.clickable-row { cursor: pointer; }
+    .table tbody tr.clickable-row:hover { background-color: #e3f2fd !important; }
+    /* Custom right-click context menu for resident rows */
+    .resident-context-menu {
+        position: fixed;
+        z-index: 3000;
+        min-width: 140px;
+        background: #fff;
+        border: 1px solid #dee2e6;
+        border-radius: 0.375rem;
+        box-shadow: 0 0.5rem 1rem rgba(0,0,0,0.15);
+        padding: 0.25rem 0;
+        display: none;
+    }
+    .resident-context-menu .context-menu-item {
+        display: block;
+        width: 100%;
+        padding: 0.4rem 1rem;
+        border: 0;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+        font-size: 0.85rem;
+        color: #212529;
+    }
+    .resident-context-menu .context-menu-item:hover {
+        background-color: #e9ecef;
+    }
 </style>
 <div class="row">
     <div class="col">
@@ -49,9 +78,9 @@
                     </thead>
                     <tbody>
                         {% for item in residents %}
-                        <tr>
+                        <tr class="clickable-row" data-resident-id="{{ item.resident.id }}">
                             <td>
-                                <a href="/residents/{{ item.resident.id }}" class="fw-bold">{{ item.resident.room_number }}</a>
+                                {{ item.resident.room_number }}
                                 {% if item.resident.is_special %}
                                 <span class="ms-1" title="特殊户号（商铺）">🚩</span>
                                 {% if item.resident.status == '失效' %}
@@ -103,4 +132,71 @@
         </div>
     </div>
 </div>
+
+<!-- Custom right-click context menu for resident rows -->
+<div id="residentContextMenu" class="resident-context-menu">
+    <button type="button" class="context-menu-item" id="ctxViewResident">👤 住户详情</button>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ===== Right-click context menu on resident rows =====
+var currentContextResidentId = null;
+
+function hideResidentContextMenu() {
+    var menu = document.getElementById('residentContextMenu');
+    if (menu) menu.style.display = 'none';
+    currentContextResidentId = null;
+}
+
+function showResidentContextMenu(x, y, residentId) {
+    var menu = document.getElementById('residentContextMenu');
+    if (!menu) return;
+    currentContextResidentId = residentId;
+    menu.style.display = 'block';
+    // Keep the menu inside the viewport.
+    var rect = menu.getBoundingClientRect();
+    var menuX = x;
+    var menuY = y;
+    if (menuX + rect.width > window.innerWidth) menuX = window.innerWidth - rect.width - 8;
+    if (menuY + rect.height > window.innerHeight) menuY = window.innerHeight - rect.height - 8;
+    menu.style.left = menuX + 'px';
+    menu.style.top = menuY + 'px';
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    var scrollWrap = document.querySelector('.table-scroll');
+    if (scrollWrap) {
+        scrollWrap.addEventListener('contextmenu', function(e) {
+            var row = e.target.closest('.clickable-row');
+            if (!row) return;
+            e.preventDefault();
+            showResidentContextMenu(e.clientX, e.clientY, row.dataset.residentId);
+        });
+    }
+
+    var viewBtn = document.getElementById('ctxViewResident');
+    if (viewBtn) {
+        viewBtn.addEventListener('click', function() {
+            if (currentContextResidentId) {
+                window.location.href = '/residents/' + currentContextResidentId;
+            }
+            hideResidentContextMenu();
+        });
+    }
+
+    // Dismiss the menu on any outside click / scroll / Esc.
+    document.addEventListener('click', function(e) {
+        var menu = document.getElementById('residentContextMenu');
+        if (menu && menu.style.display === 'block' && !menu.contains(e.target)) {
+            hideResidentContextMenu();
+        }
+    });
+    window.addEventListener('scroll', hideResidentContextMenu, true);
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') hideResidentContextMenu();
+    });
+});
+</script>
 {% endblock %}
