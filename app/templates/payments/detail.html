@@ -7,7 +7,17 @@
     <a href="/payments/logs" class="btn btn-sm btn-outline-secondary me-3" title="返回缴费记录">
         ← 返回缴费记录
     </a>
-    <h1 class="h2 mb-0">缴费详情</h1>
+    <h1 class="h2 mb-0 me-3">缴费详情</h1>
+    {% if payment.invoice and not (payment.invoice.status is invoice_status 'CANCELLED') and not (payment.invoice.status is invoice_status 'REVERSED') %}
+    <span class="ms-auto">
+        <span class="{{ payment.invoice.status|status_badge }} me-2">{{ payment.invoice.status|status_label }}</span>
+        <a href="/invoices" class="btn btn-sm btn-outline-secondary">查看开票</a>
+    </span>
+    {% elif payment.amount > 0 %}
+    <a href="/invoices/create?payment_ids={{ payment.id }}" class="btn btn-sm btn-primary ms-auto" title="申请开票">
+        申请开票
+    </a>
+    {% endif %}
 </div>
 {% endblock %}
 
