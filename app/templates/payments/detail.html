@@ -106,32 +106,36 @@
                             <th style="width: 110px;" class="text-muted">车牌号</th>
                             <td>
                                 {{ payment.vehicle.plate_number if payment.vehicle else (payment.plate_snapshot or '-') }}
-                                {% if not payment.vehicle and payment.plate_snapshot %}
+                                {% if archive_reason == '换出' %}
+                                <span class="badge bg-secondary ms-1">已换出</span>
+                                {% elif archive_reason == '退出' %}
+                                <span class="badge bg-secondary ms-1">已退出</span>
+                                {% elif not payment.vehicle and payment.plate_snapshot %}
                                 <span class="badge bg-secondary ms-1">已归档</span>
                                 {% endif %}
                             </td>
                         </tr>
+                        {% if archive_reason == '换出' and replacement_plate %}
+                        <tr>
+                            <th class="text-muted">替换车牌</th>
+                            <td>{{ replacement_plate }}</td>
+                        </tr>
+                        {% endif %}
                         {% if payment.vehicle %}
                         <tr>
                             <th class="text-muted">品牌 / 颜色</th>
                             <td>{{ payment.vehicle.brand or '-' }} / {{ payment.vehicle.color or '-' }}</td>
                         </tr>
+                        {% endif %}
+                        {% if resident %}
                         <tr>
                             <th class="text-muted">住户</th>
-                            <td>
-                                {% if resident %}
-                                {{ resident.room_number }} - {{ resident.owner_name }}
-                                {% else %}
-                                -
-                                {% endif %}
-                            </td>
+                            <td>{{ resident.room_number }} - {{ resident.owner_name }}</td>
                         </tr>
-                        {% if resident %}
                         <tr>
                             <th class="text-muted">联系电话</th>
                             <td>{{ resident.phone or '-' }}</td>
                         </tr>
-                        {% endif %}
                         {% endif %}
                     </tbody>
                 </table>

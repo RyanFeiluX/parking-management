@@ -5,7 +5,7 @@ from datetime import datetime, date
 from dateutil.relativedelta import relativedelta
 from calendar import monthrange
 
-from ..models import PaymentRecord, Vehicle, Resident, User, OperationLog, VehiclePause
+from ..models import PaymentRecord, Vehicle, Resident, User, OperationLog, VehiclePause, VehicleHistory
 from dateutil.relativedelta import relativedelta
 from ..deps import require_role, require_login
 from ..jinja import templates
@@ -316,12 +316,32 @@ async def payment_logs(request: Request, user: dict = Depends(require_login)):
     for p in payments:
         vehicle = p.vehicle
         resident = vehicle.resident if vehicle else None
+        # Archived vehicles: backfill display fields from plate_snapshot +
+        # vehicle_history so the list still shows the plate and the resident
+        # that owned the vehicle at payment time.
+        archive_reason = None
+        replacement_plate = None
+        if not vehicle and p.plate_snapshot:
+            history = db.query(VehicleHistory).filter_by(
+                plate_number=p.plate_snapshot
+            ).order_by(VehicleHistory.xx_out_at.desc()).first()
+            if history:
+                archive_reason = history.reason
+                replacement_plate = history.replacement_plate
+                if history.resident_id:
+                    resident = db.query(Resident).filter_by(id=history.resident_id).first()
+        display_plate = vehicle.plate_number if vehicle else p.plate_snapshot
+        is_archived = vehicle is None and bool(p.plate_snapshot)
         operator = db.query(User).filter_by(id=p.operator_id).first() if p.operator_id else None
         pauses = db.query(VehiclePause).filter_by(payment_id=p.id).order_by(VehiclePause.pause_start).all()
         payment_data.append({
             "payment": p,
             "vehicle": vehicle,
             "resident": resident,
+            "display_plate": display_plate,
+            "is_archived": is_archived,
+            "archive_reason": archive_reason,
+            "replacement_plate": replacement_plate,
             "operator": operator,
             "pauses": pauses
         })
@@ -374,6 +394,19 @@ async def payment_detail(request: Request, payment_id: int, user: dict = Depends
 
     vehicle = payment.vehicle
     resident = vehicle.resident if vehicle else None
+    # Archived vehicles: backfill resident from vehicle_history so the detail
+    # page still shows the owner at payment time.
+    archive_reason = None
+    replacement_plate = None
+    if not vehicle and payment.plate_snapshot:
+        history = db.query(VehicleHistory).filter_by(
+            plate_number=payment.plate_snapshot
+        ).order_by(VehicleHistory.xx_out_at.desc()).first()
+        if history:
+            archive_reason = history.reason
+            replacement_plate = history.replacement_plate
+            if history.resident_id:
+                resident = db.query(Resident).filter_by(id=history.resident_id).first()
     operator = db.query(User).filter_by(id=payment.operator_id).first() if payment.operator_id else None
     pauses = db.query(VehiclePause).filter_by(payment_id=payment.id).order_by(VehiclePause.pause_start).all()
 
@@ -384,5 +417,7 @@ async def payment_detail(request: Request, payment_id: int, user: dict = Depends
         "vehicle": vehicle,
         "resident": resident,
         "operator": operator,
-        "pauses": pauses
+        "pauses": pauses,
+        "archive_reason": archive_reason,
+        "replacement_plate": replacement_plate
     })

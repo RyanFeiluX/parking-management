@@ -124,7 +124,7 @@
                             </td>
                             <td>{{ item.payment.receipt_date.strftime('%Y-%m-%d') }}</td>
                             <td>{{ item.payment.receipt_number }}</td>
-                            <td>{{ item.vehicle.plate_number }}</td>
+                            <td>{{ item.display_plate or '-' }}{% if item.archive_reason == '换出' %} <span class="badge bg-secondary">已换出</span>{% elif item.archive_reason == '退出' %} <span class="badge bg-secondary">已退出</span>{% elif item.is_archived %} <span class="badge bg-secondary">已归档</span>{% endif %}</td>
                             <td>{{ item.resident.room_number if item.resident else '-' }}</td>
                             <td>{{ item.payment.period_type }} {{ item.payment.period_start.strftime('%Y-%m-%d') }}~{{ item.payment.period_end.strftime('%Y-%m-%d') }}</td>
                             <td class="col-pause">
