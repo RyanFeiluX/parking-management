@@ -75,9 +75,12 @@
                                 </a>
                                 {% endif %}
                                 <a href="/residents/{{ item.resident.id }}/edit" class="btn btn-sm btn-primary">编辑</a>
-                                <form action="/residents/{{ item.resident.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定删除？将同时删除关联车辆和缴费记录')">
+                                {# Hard delete is only available for 失效 special rooms. #}
+                                {% if item.resident.status == '失效' %}
+                                <form action="/residents/{{ item.resident.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定删除该失效特殊户号？关联车辆将一并清除，历史缴费保留。')">
                                     <button type="submit" class="btn btn-sm btn-danger">删除</button>
                                 </form>
+                                {% endif %}
                                 {% endif %}
                                 {% else %}
                                 {% if current_user.role in ['admin', 'super_admin'] %}
@@ -87,9 +90,7 @@
                                 </a>
                                 {% endif %}
                                 <a href="/residents/{{ item.resident.id }}/edit" class="btn btn-sm btn-primary">编辑</a>
-                                <form action="/residents/{{ item.resident.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定删除？将同时删除关联车辆和缴费记录')">
-                                    <button type="submit" class="btn btn-sm btn-danger">删除</button>
-                                </form>
+                                {# Regular residents are append-only; no delete button. #}
                                 {% endif %}
                                 {% endif %}
                             </td>

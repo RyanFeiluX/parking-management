@@ -42,6 +42,12 @@ class User(Base):
 
 class Resident(Base):
     __tablename__ = "residents"
+    # sqlite_autoincrement => CREATE TABLE emits "INTEGER PRIMARY KEY
+    # AUTOINCREMENT" so SQLite never reuses a freed id. We snapshot resident
+    # ids onto archived payments via original_resident_id; if SQLite reused a
+    # deleted resident's id, those archived payments would silently re-attach
+    # to the new resident.
+    __table_args__ = {"sqlite_autoincrement": True}
     id = Column(Integer, primary_key=True)
     room_number = Column(String(50), unique=True, nullable=False)
     owner_name = Column(String(100), nullable=False)
@@ -62,6 +68,13 @@ class Resident(Base):
 
 class Vehicle(Base):
     __tablename__ = "vehicles"
+    # sqlite_autoincrement => CREATE TABLE emits "INTEGER PRIMARY KEY
+    # AUTOINCREMENT" so SQLite never reuses a freed id. We snapshot vehicle
+    # ids onto archived payments via original_vehicle_id and onto vehicle_history
+    # via original_vehicle_id; reusing a deleted vehicle's id would make new
+    # payments share an id with orphaned archived payments, corrupting
+    # vehicle.payments relationships and paid_to calculations.
+    __table_args__ = {"sqlite_autoincrement": True}
     id = Column(Integer, primary_key=True)
     plate_number = Column(String(20), unique=True, nullable=False)
     brand = Column(String(50))
@@ -114,6 +127,11 @@ class VehicleHistory(Base):
     xx_out_at = Column(DateTime, nullable=False, index=True)
     replacement_plate = Column(String(20), nullable=True)  # plate that took over the slot
     vehicle_created_at = Column(DateTime, nullable=True)  # original vehicles.created_at snapshot
+    # The original vehicles.id of the row that was archived. This is the join
+    # key back to payment_records.original_vehicle_id and is what makes
+    # archived payments attributable even when the same plate appears in
+    # multiple history rows.
+    original_vehicle_id = Column(Integer, nullable=True, index=True)
     created_at = Column(DateTime, default=datetime.now)
 
 class FeeTier(Base):
@@ -163,7 +181,18 @@ class PaymentRecord(Base):
     # Plate snapshot at payment time. Backfilled when the owning vehicle row
     # is physically moved into vehicle_history; keeps payment history
     # attributable to a plate even after the vehicle row is deleted.
+    # NOTE: display-only. Do NOT resolve ownership by plate, since the same plate
+    # can be archived multiple times across different residents.
     plate_snapshot = Column(String(20), nullable=True)
+    # Stable ID snapshot of the vehicle row that owned this payment at the
+    # moment of archiving. Unlike plate_snapshot this is a hard, non-ambiguous
+    # key: it matches vehicle_history.original_vehicle_id (1:1 per archive event)
+    # and lets us attribute a payment to the correct resident even when the
+    # same plate was later re-registered under a different resident.
+    original_vehicle_id = Column(Integer, nullable=True)
+    # Stable resident id snapshot at archive time. Equivalent to the old
+    # vehicle's resident_id; avoids JOIN-ing through a deleted Vehicle row.
+    original_resident_id = Column(Integer, nullable=True)
     vehicle = relationship("Vehicle", back_populates="payments")
     operator = relationship("User")
     invoice = relationship("Invoice", back_populates="payments")

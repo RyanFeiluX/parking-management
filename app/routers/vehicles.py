@@ -322,9 +322,16 @@ async def delete_vehicle(request: Request, vehicle_id: int, user: dict = Depends
     resident = db.query(Resident).filter_by(id=history.resident_id).first() if history.resident_id else None
     target_name = f"历史车辆 {history.plate_number}"
 
-    # Wipe payment rows that belong to this snapshot (matched by plate_snapshot
-    # since Vehicle rows are already gone). Also drop any orphan pauses.
-    db.query(PaymentRecord).filter_by(plate_snapshot=history.plate_number).delete()
+    # Wipe payment rows that belong to this snapshot. Match by the stable
+    # original_vehicle_id key rather than plate_snapshot so a hard delete does
+    # not accidentally remove payments from other archive events that happen
+    # to share the same plate (the same plate can be archived multiple times).
+    if history.original_vehicle_id is not None:
+        db.query(PaymentRecord).filter_by(original_vehicle_id=history.original_vehicle_id).delete()
+    else:
+        # Legacy history rows written before v19 lack original_vehicle_id; fall
+        # back to plate_snapshot matching (approximate but unavoidable).
+        db.query(PaymentRecord).filter_by(plate_snapshot=history.plate_number).delete()
     db.delete(history)
     db.commit()
 
@@ -487,13 +494,19 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
         xx_out_at=now,
         replacement_plate=new_vehicle.plate_number,
         vehicle_created_at=old_vehicle.created_at,
+        original_vehicle_id=old_vehicle.id,
     )
     db.add(history_row)
 
-    # Backfill plate_snapshot on the old vehicle's payment rows; drop its
-    # pauses; then delete the vehicle row.
-    db.query(PaymentRecord).filter_by(vehicle_id=old_vehicle.id).update(
-        {PaymentRecord.plate_snapshot: old_vehicle.plate_number})
+    # Backfill snapshot columns on the old vehicle's payment rows; drop its
+    # pauses; then delete the vehicle row. original_vehicle_id /
+    # original_resident_id are the stable keys used for ownership resolution
+    # going forward; plate_snapshot stays as a display-only field.
+    db.query(PaymentRecord).filter_by(vehicle_id=old_vehicle.id).update({
+        PaymentRecord.plate_snapshot: old_vehicle.plate_number,
+        PaymentRecord.original_vehicle_id: old_vehicle.id,
+        PaymentRecord.original_resident_id: old_vehicle.resident_id,
+    })
     db.query(VehiclePause).filter_by(vehicle_id=old_vehicle.id).delete()
     db.delete(old_vehicle)
 
@@ -530,11 +543,15 @@ async def exit_vehicle(request: Request, vehicle_id: int, user: dict = Depends(r
         xx_out_at=now,
         replacement_plate=None,
         vehicle_created_at=vehicle.created_at,
+        original_vehicle_id=vehicle.id,
     )
     db.add(history_row)
 
-    db.query(PaymentRecord).filter_by(vehicle_id=vehicle.id).update(
-        {PaymentRecord.plate_snapshot: vehicle.plate_number})
+    db.query(PaymentRecord).filter_by(vehicle_id=vehicle.id).update({
+        PaymentRecord.plate_snapshot: vehicle.plate_number,
+        PaymentRecord.original_vehicle_id: vehicle.id,
+        PaymentRecord.original_resident_id: vehicle.resident_id,
+    })
     db.query(VehiclePause).filter_by(vehicle_id=vehicle.id).delete()
     db.delete(vehicle)
     db.commit()

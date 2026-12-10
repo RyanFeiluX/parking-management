@@ -4,7 +4,7 @@ from datetime import datetime
 from .models import SystemSetting
 from .database import SessionLocal
 
-SCHEMA_VERSION = 18
+SCHEMA_VERSION = 20
 
 def run_v3(engine):
     """新增收据日期和收据编号字段"""
@@ -534,6 +534,160 @@ def run_v18(engine):
         conn.execute(text("ALTER TABLE vehicles_clean RENAME TO vehicles"))
         conn.commit()
 
+def run_v19(engine):
+    """Add stable ID-snapshot columns so archived payments can be attributed
+    without relying on plate_number (which may appear in multiple history
+    rows for different residents).
+
+    Adds:
+      - payment_records.original_vehicle_id   (the vehicles.id that was deleted)
+      - payment_records.original_resident_id (that vehicle's resident_id)
+      - vehicle_history.original_vehicle_id  (the vehicles.id that was archived)
+
+    Backfill is best-effort / approximate for pre-existing archived rows:
+    when original_vehicle_id cannot be derived we fall back to the latest
+    vehicle_history row matching plate_snapshot (the same heuristic the code
+    used before this migration). New archives going forward write the exact
+    ids directly.
+    """
+    with engine.connect() as conn:
+        # 1. payment_records columns.
+        cursor = conn.execute(text("PRAGMA table_info(payment_records)"))
+        cols = {row[1] for row in cursor.fetchall()}
+        if "original_vehicle_id" not in cols:
+            conn.execute(text("ALTER TABLE payment_records ADD COLUMN original_vehicle_id INTEGER"))
+        if "original_resident_id" not in cols:
+            conn.execute(text("ALTER TABLE payment_records ADD COLUMN original_resident_id INTEGER"))
+
+        # 2. vehicle_history column.
+        cursor = conn.execute(text("PRAGMA table_info(vehicle_history)"))
+        hcols = {row[1] for row in cursor.fetchall()}
+        if "original_vehicle_id" not in hcols:
+            conn.execute(text("ALTER TABLE vehicle_history ADD COLUMN original_vehicle_id INTEGER"))
+            conn.execute(text("CREATE INDEX IF NOT EXISTS ix_vehicle_history_orig_veh ON vehicle_history(original_vehicle_id)"))
+
+        # 3. Best-effort backfill for already-archived payment rows.
+        #    Match each orphan payment (plate_snapshot set, original_resident_id
+        #    not yet filled) to the LATEST vehicle_history row with the same
+        #    plate_number, and copy that row's resident_id. This is the same
+        #    heuristic the code used before v19; it is approximate for legacy
+        #    rows when the same plate was archived multiple times across
+        #    different residents. New archives going forward write exact ids.
+        conn.execute(text("""
+            UPDATE payment_records
+            SET original_resident_id = (
+                SELECT h.resident_id
+                FROM vehicle_history h
+                WHERE h.plate_number = payment_records.plate_snapshot
+                ORDER BY h.xx_out_at DESC
+                LIMIT 1
+            )
+            WHERE original_resident_id IS NULL
+              AND plate_snapshot IS NOT NULL
+        """))
+
+        conn.commit()
+
+def run_v20(engine):
+    """Rebuild vehicles and residents as INTEGER PRIMARY KEY AUTOINCREMENT.
+
+    SQLite's plain INTEGER PRIMARY KEY reuses the largest+1 freed id. We
+    snapshot vehicle/resident ids onto archived payment_records and
+    vehicle_history rows; id reuse would make orphaned archived payments
+    silently re-attach to brand-new rows. AUTOINCREMENT guarantees ids are
+    monotonically increasing and never reused.
+
+    Rebuild preserves original ids (INSERT ... SELECT *), so all FK
+    references (payment_records.vehicle_id, vehicle_pauses.vehicle_id, etc.)
+    keep working. Idempotent: no-op when the table already has AUTOINCREMENT.
+    """
+    with engine.connect() as conn:
+        def _has_autoincrement(table):
+            row = conn.execute(text(
+                "SELECT sql FROM sqlite_master WHERE type='table' AND name=:t"
+            ), {"t": table}).fetchone()
+            return bool(row and "AUTOINCREMENT" in (row[0] or "").upper())
+
+        # ---- vehicles ----
+        if not _has_autoincrement("vehicles"):
+            conn.execute(text("DROP TABLE IF EXISTS vehicles_auto"))
+            conn.execute(text("""
+                CREATE TABLE vehicles_auto (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    plate_number VARCHAR(20) NOT NULL UNIQUE,
+                    brand VARCHAR(50),
+                    color VARCHAR(20),
+                    vehicle_type VARCHAR(20) DEFAULT '小车',
+                    sort_order INTEGER NOT NULL DEFAULT 1,
+                    validity VARCHAR(10) NOT NULL DEFAULT '生效',
+                    resident_id INTEGER,
+                    is_garage BOOLEAN,
+                    garage_number VARCHAR(50),
+                    garage_valid_until DATE,
+                    remark TEXT,
+                    xx_in_at DATETIME,
+                    original_plate VARCHAR(20),
+                    created_at DATETIME,
+                    updated_at DATETIME
+                )
+            """))
+            conn.execute(text("""
+                INSERT INTO vehicles_auto
+                    (id, plate_number, brand, color, vehicle_type, sort_order, validity,
+                     resident_id, is_garage, garage_number, garage_valid_until, remark,
+                     xx_in_at, original_plate, created_at, updated_at)
+                SELECT id, plate_number, brand, color, vehicle_type, sort_order, validity,
+                       resident_id, is_garage, garage_number, garage_valid_until, remark,
+                       xx_in_at, original_plate, created_at, updated_at
+                FROM vehicles
+            """))
+            conn.execute(text("DROP TABLE vehicles"))
+            conn.execute(text("ALTER TABLE vehicles_auto RENAME TO vehicles"))
+            # SQLite does not update sqlite_sequence on RENAME; reset it
+            # explicitly so the next autoincrement id starts above the max
+            # id we just copied over (otherwise the next insert could reuse 1
+            # and collide with preserved rows). INSERT OR REPLACE keeps this
+            # compatible with SQLite versions lacking ON CONFLICT.
+            conn.execute(text("""
+                INSERT OR REPLACE INTO sqlite_sequence(name, seq)
+                SELECT 'vehicles', MAX(id) FROM vehicles
+            """))
+
+        # ---- residents ----
+        if not _has_autoincrement("residents"):
+            conn.execute(text("DROP TABLE IF EXISTS residents_auto"))
+            conn.execute(text("""
+                CREATE TABLE residents_auto (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT,
+                    room_number VARCHAR(50) NOT NULL UNIQUE,
+                    owner_name VARCHAR(100) NOT NULL,
+                    phone VARCHAR(20),
+                    remark TEXT,
+                    is_special BOOLEAN NOT NULL DEFAULT 0,
+                    status VARCHAR(10) NOT NULL DEFAULT '有效',
+                    description TEXT,
+                    strategy_id INTEGER,
+                    created_at DATETIME,
+                    updated_at DATETIME
+                )
+            """))
+            conn.execute(text("""
+                INSERT INTO residents_auto
+                    (id, room_number, owner_name, phone, remark, is_special, status,
+                     description, strategy_id, created_at, updated_at)
+                SELECT id, room_number, owner_name, phone, remark, is_special, status,
+                       description, strategy_id, created_at, updated_at
+                FROM residents
+            """))
+            conn.execute(text("DROP TABLE residents"))
+            conn.execute(text("ALTER TABLE residents_auto RENAME TO residents"))
+            conn.execute(text("""
+                INSERT OR REPLACE INTO sqlite_sequence(name, seq)
+                SELECT 'residents', MAX(id) FROM residents
+            """))
+
+        conn.commit()
+
 MIGRATIONS = {
     3: ("新增 receipt_date 和 receipt_number 字段", run_v3),
     4: ("将 paid_at 重命名为 paid_on", run_v4),
@@ -551,6 +705,8 @@ MIGRATIONS = {
     16: ("历史车辆物理迁出到 vehicle_history 表", run_v16),
     17: ("替换字段重命名：xx_in_at / xx_out_at / original_plate", run_v17),
     18: ("删除 vehicles 表残留的 replaced_in_at/replaced_out_at/replacement_vehicle_id", run_v18),
+    19: ("payment_records / vehicle_history 增加稳定 ID 快照列（original_vehicle_id/original_resident_id）", run_v19),
+    20: ("vehicles / residents 表重建为 AUTOINCREMENT，避免 id 复用陷阱", run_v20),
 }
 
 def get_current_version(db):

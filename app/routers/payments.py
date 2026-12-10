@@ -1,6 +1,7 @@
 from fastapi import APIRouter, Request, Depends
 from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
+from sqlalchemy import or_
 from datetime import datetime, date
 from dateutil.relativedelta import relativedelta
 from calendar import monthrange
@@ -301,35 +302,67 @@ async def payment_logs(request: Request, user: dict = Depends(require_login)):
         query = query.filter(PaymentRecord.receipt_date >= datetime.strptime(start_date, "%Y-%m-%d"))
     if end_date:
         query = query.filter(PaymentRecord.receipt_date <= datetime.strptime(end_date, "%Y-%m-%d") + relativedelta(days=1))
-    if plate_number or room_number:
-        query = query.join(Vehicle)
+
+    # Plate / room filtering. We must NOT use an INNER JOIN onto Vehicle here:
+    # archived payments have a dangling vehicle_id (the vehicle row was
+    # physically moved into vehicle_history), so an INNER JOIN would silently
+    # drop them. Instead we compute matching id sets up front and OR them with
+    # the archived snapshot columns.
     if plate_number:
-        query = query.filter(Vehicle.plate_number.ilike(f"%{plate_number}%"))
+        like = f"%{plate_number}%"
+        active_vehicle_ids = [v.id for v in db.query(Vehicle.id).filter(Vehicle.plate_number.ilike(like)).all()]
+        history_rows = db.query(VehicleHistory).filter(VehicleHistory.plate_number.ilike(like)).all()
+        archived_vehicle_ids = [h.original_vehicle_id for h in history_rows if h.original_vehicle_id is not None]
+        archived_plates = [h.plate_number for h in history_rows]
+        query = query.filter(or_(
+            PaymentRecord.vehicle_id.in_(active_vehicle_ids),
+            PaymentRecord.original_vehicle_id.in_(archived_vehicle_ids),
+            PaymentRecord.plate_snapshot.in_(archived_plates),
+        ))
     if room_number:
-        query = query.join(Resident).filter(Resident.room_number.ilike(f"%{room_number}%"))
+        like = f"%{room_number}%"
+        residents = db.query(Resident).filter(Resident.room_number.ilike(like)).all()
+        resident_ids = [r.id for r in residents]
+        query = query.filter(or_(
+            PaymentRecord.vehicle_id.in_(
+                [v.id for v in db.query(Vehicle.id).filter(Vehicle.resident_id.in_(resident_ids)).all()]
+            ),
+            PaymentRecord.original_resident_id.in_(resident_ids),
+        ))
     if payment_method:
         query = query.filter(PaymentRecord.payment_method == payment_method)
-    
+
     payments = query.all()
-    
+
     payment_data = []
     for p in payments:
         vehicle = p.vehicle
         resident = vehicle.resident if vehicle else None
-        # Archived vehicles: backfill display fields from plate_snapshot +
-        # vehicle_history so the list still shows the plate and the resident
-        # that owned the vehicle at payment time.
+        # Archived vehicles: resolve display fields from the stable snapshot
+        # keys written at archive time. Prefer original_vehicle_id (1:1 with the
+        # archive event) over plate_snapshot (which is ambiguous when the same
+        # plate was archived multiple times). original_resident_id is the
+        # authoritative resident at payment time; fall back to it directly
+        # without touching vehicle_history.
         archive_reason = None
         replacement_plate = None
         if not vehicle and p.plate_snapshot:
-            history = db.query(VehicleHistory).filter_by(
-                plate_number=p.plate_snapshot
-            ).order_by(VehicleHistory.xx_out_at.desc()).first()
+            if p.original_vehicle_id is not None:
+                history = db.query(VehicleHistory).filter_by(
+                    original_vehicle_id=p.original_vehicle_id
+                ).first()
+            else:
+                # Legacy archived row (pre-v19): best-effort fallback.
+                history = db.query(VehicleHistory).filter_by(
+                    plate_number=p.plate_snapshot
+                ).order_by(VehicleHistory.xx_out_at.desc()).first()
             if history:
                 archive_reason = history.reason
                 replacement_plate = history.replacement_plate
-                if history.resident_id:
-                    resident = db.query(Resident).filter_by(id=history.resident_id).first()
+            if p.original_resident_id is not None:
+                resident = db.query(Resident).filter_by(id=p.original_resident_id).first()
+            elif history and history.resident_id:
+                resident = db.query(Resident).filter_by(id=history.resident_id).first()
         display_plate = vehicle.plate_number if vehicle else p.plate_snapshot
         is_archived = vehicle is None and bool(p.plate_snapshot)
         operator = db.query(User).filter_by(id=p.operator_id).first() if p.operator_id else None
@@ -394,19 +427,27 @@ async def payment_detail(request: Request, payment_id: int, user: dict = Depends
 
     vehicle = payment.vehicle
     resident = vehicle.resident if vehicle else None
-    # Archived vehicles: backfill resident from vehicle_history so the detail
-    # page still shows the owner at payment time.
+    # Archived vehicles: resolve ownership from stable snapshot columns.
+    # Prefer original_vehicle_id (1:1 with the archive event) over the
+    # ambiguous plate_snapshot, and use original_resident_id directly.
     archive_reason = None
     replacement_plate = None
     if not vehicle and payment.plate_snapshot:
-        history = db.query(VehicleHistory).filter_by(
-            plate_number=payment.plate_snapshot
-        ).order_by(VehicleHistory.xx_out_at.desc()).first()
+        if payment.original_vehicle_id is not None:
+            history = db.query(VehicleHistory).filter_by(
+                original_vehicle_id=payment.original_vehicle_id
+            ).first()
+        else:
+            history = db.query(VehicleHistory).filter_by(
+                plate_number=payment.plate_snapshot
+            ).order_by(VehicleHistory.xx_out_at.desc()).first()
         if history:
             archive_reason = history.reason
             replacement_plate = history.replacement_plate
-            if history.resident_id:
-                resident = db.query(Resident).filter_by(id=history.resident_id).first()
+        if payment.original_resident_id is not None:
+            resident = db.query(Resident).filter_by(id=payment.original_resident_id).first()
+        elif history and history.resident_id:
+            resident = db.query(Resident).filter_by(id=history.resident_id).first()
     operator = db.query(User).filter_by(id=payment.operator_id).first() if payment.operator_id else None
     pauses = db.query(VehiclePause).filter_by(payment_id=payment.id).order_by(VehiclePause.pause_start).all()
 

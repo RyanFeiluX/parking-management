@@ -206,9 +206,7 @@
                                         <button type="submit" class="btn btn-sm btn-secondary">↓下移</button>
                                     </form>
                                     {% endif %}
-                                    <form action="/vehicles/{{ item.vehicle.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定删除？')">
-                                        <button type="submit" class="btn btn-sm btn-danger">删除</button>
-                                    </form>
+                                    {# Active vehicles are never hard-deletable; use 换出/退出. #}
                                     {% endif %}
                                 {% else %}
                                     {% if current_user.role in ['admin', 'super_admin'] %}
@@ -229,9 +227,7 @@
                                         <button type="submit" class="btn btn-sm btn-secondary">↓下移</button>
                                     </form>
                                     {% endif %}
-                                    <form action="/vehicles/{{ item.vehicle.id }}/delete" method="post" class="d-inline" onsubmit="return confirm('确定删除？')">
-                                        <button type="submit" class="btn btn-sm btn-danger">删除</button>
-                                    </form>
+                                    {# Active vehicles are never hard-deletable; use 换出/退出. #}
                                     {% endif %}
                                 {% endif %}
                             </td>

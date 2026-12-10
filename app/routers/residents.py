@@ -262,15 +262,30 @@ async def resident_detail(request: Request, resident_id: int, user: dict = Depen
     
     invoices = []
     seen_invoice_ids = set()
+
+    def _collect(p, vehicle_ref):
+        if p.invoice and p.invoice.id not in seen_invoice_ids:
+            seen_invoice_ids.add(p.invoice.id)
+            invoices.append({
+                "invoice": p.invoice,
+                "payments": p.invoice.payments,
+                "vehicle": vehicle_ref
+            })
+
+    # Active vehicles: walk resident.vehicles → payments → invoice.
     for v in resident.vehicles:
         for p in v.payments:
-            if p.invoice and p.invoice.id not in seen_invoice_ids:
-                seen_invoice_ids.add(p.invoice.id)
-                invoices.append({
-                    "invoice": p.invoice,
-                    "payments": p.invoice.payments,
-                    "vehicle": v
-                })
+            _collect(p, v)
+
+    # Archived payments: vehicles that were replaced out / exited no longer
+    # live in resident.vehicles. They are discoverable via
+    # PaymentRecord.original_resident_id (filled at archive time). Without this
+    # step the detail page silently dropped history invoices.
+    archived_payments = db.query(PaymentRecord).filter(
+        PaymentRecord.original_resident_id == resident.id
+    ).all()
+    for p in archived_payments:
+        _collect(p, None)
 
     return templates.TemplateResponse("residents/detail.html",
         build_resident_detail_context(resident, db, request, user,
@@ -326,6 +341,23 @@ async def edit_resident(request: Request, resident_id: int, user: dict = Depends
                     "area_options": get_area_options(db),
                 })
             resident.room_number = new_room_number
+
+        # Guard: a special room cannot be marked 失效 while it still owns
+        # active vehicles. The operator must first 换出/退出 every vehicle
+        # (or delete them via the super_admin-only flow) before the room can
+        # transition to 失效; otherwise the next hard-delete would orphan
+        # active contracts.
+        if new_status == "失效" and resident.status != "失效":
+            active_count = count_effective_vehicles(db, resident.id)
+            if active_count > 0:
+                return templates.TemplateResponse("residents/form.html", {
+                    "request": request,
+                    "current_user": user,
+                    "resident": resident,
+                    "error": f"该户号名下仍有 {active_count} 辆生效/挂起车辆，请先将其换出或退出后再标记为失效",
+                    "area_options": get_area_options(db),
+                })
+
         resident.description = new_description
         resident.status = new_status
     
@@ -392,29 +424,43 @@ async def bind_resident_strategy(request: Request, resident_id: int, user: dict 
         build_resident_detail_context(resident, db, request, user, extra={"success": f"已绑定策略「{strategy.name} v{strategy.version}」"}))
 
 @router.post("/{resident_id}/delete")
-async def delete_resident(request: Request, resident_id: int, user: dict = Depends(require_role("admin", "super_admin"))):
+async def delete_resident(request: Request, resident_id: int, user: dict = Depends(require_role("super_admin"))):
+    """Physically delete a resident.
+
+    Policy: residents are append-only by default. A row is only eligible for
+    hard delete when it is a special room (shop) AND has been explicitly
+    marked 失效. Active residents (special or not) are never deletable; use
+    their lifecycle fields instead. Archived vehicles / orphaned payments of
+    the resident are left intact on purpose — they still reference the
+    resident via original_resident_id for audit.
+    """
     db = request.state.db
     resident = db.query(Resident).filter_by(id=resident_id).first()
     if not resident:
         resident_data = build_resident_list_context(db)
         return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "error": "住户不存在"})
-    
-    # Special residents: only super_admin can delete.
-    if resident.is_special and user["role"] != "super_admin":
-        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="仅超级管理员可删除特殊户号")
-    
+
+    # Only失效 special rooms are deletable.
+    if not (resident.is_special and resident.status == "失效"):
+        resident_data = build_resident_list_context(db)
+        return templates.TemplateResponse("residents/list.html", {
+            "request": request, "current_user": user, "residents": resident_data,
+            "error": "仅失效的特殊户号允许删除；普通住户不提供删除入口"})
+
     target_name = f"住户 {resident.room_number}"
-    tag = "[特殊户号]" if resident.is_special else ""
-    
+
+    # Only wipe currently-active vehicles of this resident. Archived
+    # (换出/退出) vehicles already live in vehicle_history and their payments
+    # carry original_resident_id; leave them untouched for audit.
     for vehicle in resident.vehicles:
         db.query(PaymentRecord).filter_by(vehicle_id=vehicle.id).delete()
         db.delete(vehicle)
-    
+
     db.delete(resident)
     db.commit()
-    
+
     client_host = request.client.host if request.client else "unknown"
-    log_operation(db, user["user_id"], "delete_resident", target_name, f"删除住户及关联车辆{tag}", client_host)
-    
+    log_operation(db, user["user_id"], "delete_resident", target_name, "删除失效特殊户号", client_host)
+
     resident_data = build_resident_list_context(db)
     return templates.TemplateResponse("residents/list.html", {"request": request, "current_user": user, "residents": resident_data, "success": "住户已删除"})
