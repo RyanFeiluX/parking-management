@@ -76,7 +76,7 @@
                         <li class="nav-item">
                             <a class="nav-link {% if request.url.path == '/' %}active{% endif %}" href="/">🏠 首页</a>
                         </li>
-                        {% if current_user.role in ['admin', 'super_admin'] %}
+                        {% if current_user.role in ['admin', 'super_admin', 'operator'] %}
                         <li class="nav-item">
                             <a class="nav-link {% if '/residents' in request.url.path %}active{% endif %}" href="/residents">👨‍👩‍👧‍👦 住户管理</a>
                         </li>
