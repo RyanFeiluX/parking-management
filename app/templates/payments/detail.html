@@ -1,0 +1,205 @@
+{% extends "base.html" %}
+
+{% block title %}缴费详情{% endblock %}
+
+{% block header %}
+<div class="d-flex align-items-center">
+    <a href="/payments/logs" class="btn btn-sm btn-outline-secondary me-3" title="返回缴费记录">
+        ← 返回缴费记录
+    </a>
+    <h1 class="h2 mb-0">缴费详情</h1>
+</div>
+{% endblock %}
+
+{% block content %}
+<style>
+    /* Compact card padding and row spacing to save vertical space. */
+    .payment-detail-page .card-body { padding: 0.6rem 0.9rem; }
+    .payment-detail-page .card-header { padding: 0.4rem 0.9rem; font-size: 0.9rem; font-weight: 600; }
+    .payment-detail-page .table-borderless td,
+    .payment-detail-page .table-borderless th {
+        padding-top: 0.25rem;
+        padding-bottom: 0.25rem;
+        word-break: break-word;
+    }
+    .payment-detail-page .table { font-size: 0.85rem; }
+    /* Two columns already at >=768px so that medium screens (e.g. 960px
+       desktop windows without the sidebar taking much space) benefit. */
+    @media (min-width: 768px) {
+        .payment-detail-page .col-lg-6 { flex: 0 0 auto; width: 50%; }
+    }
+</style>
+<div class="payment-detail-page">
+<div class="row g-3">
+    <!-- 缴费基本信息 -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">缴费基本信息</div>
+            <div class="card-body">
+                <table class="table table-borderless mb-0">
+                    <tbody>
+                        <tr>
+                            <th style="width: 110px;" class="text-muted">收据日期</th>
+                            <td>{{ payment.receipt_date.strftime('%Y-%m-%d') }}</td>
+                        </tr>
+                        <tr>
+                            <th class="text-muted">收据编号</th>
+                            <td>{{ payment.receipt_number or '-' }}</td>
+                        </tr>
+                        <tr>
+                            <th class="text-muted">金额</th>
+                            <td><strong class="text-primary fs-5">¥ {{ payment.amount }}</strong></td>
+                        </tr>
+                        <tr>
+                            <th class="text-muted">缴费方式</th>
+                            <td>{{ payment.payment_method or '-' }}</td>
+                        </tr>
+                        <tr>
+                            <th class="text-muted">操作人</th>
+                            <td>{{ operator.username if operator else '-' }}</td>
+                        </tr>
+                        <tr>
+                            <th class="text-muted">备注</th>
+                            <td>{{ payment.remark or '-' }}</td>
+                        </tr>
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- 缴费时段（含计费规则摘要） -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">缴费时段</div>
+            <div class="card-body">
+                <table class="table table-borderless mb-0">
+                    <tbody>
+                        <tr>
+                            <th style="width: 110px;" class="text-muted">计费类型</th>
+                            <td>{{ payment.period_type }}</td>
+                        </tr>
+                        <tr>
+                            <th class="text-muted">周期</th>
+                            <td>{{ payment.period_start.strftime('%Y-%m-%d') }} ~ {{ payment.period_end.strftime('%Y-%m-%d') }}</td>
+                        </tr>
+                        {% if payment.rule_summary %}
+                        <tr>
+                            <th class="text-muted">计费规则摘要</th>
+                            <td>{{ payment.rule_summary }}</td>
+                        </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- 车辆 / 住户信息 -->
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">车辆 / 住户信息</div>
+            <div class="card-body">
+                <table class="table table-borderless mb-0">
+                    <tbody>
+                        <tr>
+                            <th style="width: 110px;" class="text-muted">车牌号</th>
+                            <td>
+                                {{ payment.vehicle.plate_number if payment.vehicle else (payment.plate_snapshot or '-') }}
+                                {% if not payment.vehicle and payment.plate_snapshot %}
+                                <span class="badge bg-secondary ms-1">已归档</span>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% if payment.vehicle %}
+                        <tr>
+                            <th class="text-muted">品牌 / 颜色</th>
+                            <td>{{ payment.vehicle.brand or '-' }} / {{ payment.vehicle.color or '-' }}</td>
+                        </tr>
+                        <tr>
+                            <th class="text-muted">住户</th>
+                            <td>
+                                {% if resident %}
+                                {{ resident.room_number }} - {{ resident.owner_name }}
+                                {% else %}
+                                -
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% if resident %}
+                        <tr>
+                            <th class="text-muted">联系电话</th>
+                            <td>{{ resident.phone or '-' }}</td>
+                        </tr>
+                        {% endif %}
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+
+    <!-- 暂停时段（如有） -->
+    {% if pauses %}
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">暂停时段</div>
+            <div class="card-body">
+                <table class="table table-striped mb-0">
+                    <thead>
+                        <tr>
+                            <th>暂停开始</th>
+                            <th>暂停结束</th>
+                            <th>暂停月数</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for pr in pauses %}
+                        <tr>
+                            <td>{{ pr.pause_start }}</td>
+                            <td>{{ pr.pause_end }}</td>
+                            <td>{{ pr.pause_months }} 个月</td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <!-- 开票信息（如有） -->
+    {% if payment.invoice %}
+    <div class="col-lg-6">
+        <div class="card h-100">
+            <div class="card-header">开票信息</div>
+            <div class="card-body">
+                <table class="table table-borderless mb-0">
+                    <tbody>
+                        <tr>
+                            <th style="width: 110px;" class="text-muted">发票抬头</th>
+                            <td>{{ payment.invoice.title }}</td>
+                        </tr>
+                        <tr>
+                            <th class="text-muted">发票类型</th>
+                            <td>{% if payment.invoice.invoice_type == '专票' %}<span class="badge bg-info">专票</span>{% else %}<span class="badge bg-secondary">普票</span>{% endif %}</td>
+                        </tr>
+                        <tr>
+                            <th class="text-muted">状态</th>
+                            <td><span class="{{ payment.invoice.status|status_badge }}">{{ payment.invoice.status|status_label }}</span></td>
+                        </tr>
+                        {% if payment.invoice.invoice_number %}
+                        <tr>
+                            <th class="text-muted">发票号码</th>
+                            <td>{{ payment.invoice.invoice_number }}</td>
+                        </tr>
+                        {% endif %}
+                    </tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+</div>
+</div>
+{% endblock %}

@@ -1,5 +1,5 @@
 from fastapi import APIRouter, Request, Depends
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from sqlalchemy.orm import Session
 from datetime import datetime, date
 from dateutil.relativedelta import relativedelta
@@ -277,17 +277,13 @@ async def pay(request: Request, user: dict = Depends(require_login)):
     
     client_host = request.client.host if request.client else "unknown"
     log_operation(db, user["user_id"], "payment", f"车辆 {vehicle.plate_number}", detail, client_host)
-    
-    pause_records = db.query(VehiclePause).filter_by(vehicle_id=vehicle.id).order_by(VehiclePause.pause_start).all()
-    return templates.TemplateResponse("payments/form.html", {
-        "request": request,
-        "current_user": user,
-        "vehicle": vehicle,
-        "success": f"缴费成功！已缴纳 {amount} 元，{period_type}{months}期（{period_start}~{period_end}）",
-        "plate_number": vehicle.plate_number,
-        "pause_records": pause_records,
-        "today": date.today()
-    })
+
+    # POST-redirect-GET: send the operator straight to the freshly created
+    # payment detail page. Base.html's built-in toast reader renders the
+    # `success` query-param value as a one-time success notification.
+    success_msg = f"缴费成功！已缴纳 {amount} 元，{period_type}{months}期（{period_start}~{period_end}）"
+    from urllib.parse import quote
+    return RedirectResponse(url=f"/payments/{payment.id}?success={quote(success_msg)}", status_code=303)
 
 @router.get("/logs")
 async def payment_logs(request: Request, user: dict = Depends(require_login)):
@@ -360,4 +356,33 @@ async def arrears_list(request: Request, user: dict = Depends(require_login)):
         "request": request,
         "current_user": user,
         "arrears": arrears
+    })
+
+@router.get("/{payment_id}")
+async def payment_detail(request: Request, payment_id: int, user: dict = Depends(require_login)):
+    """Single payment record detail page.
+
+    Registered AFTER the static /logs and /arrears routes so FastAPI's
+    path-matching order does not swallow them.
+    Falls back to plate_snapshot when the owning vehicle has been archived
+    into vehicle_history.
+    """
+    db = request.state.db
+    payment = db.query(PaymentRecord).filter_by(id=payment_id).first()
+    if not payment:
+        return RedirectResponse(url="/payments/logs", status_code=303)
+
+    vehicle = payment.vehicle
+    resident = vehicle.resident if vehicle else None
+    operator = db.query(User).filter_by(id=payment.operator_id).first() if payment.operator_id else None
+    pauses = db.query(VehiclePause).filter_by(payment_id=payment.id).order_by(VehiclePause.pause_start).all()
+
+    return templates.TemplateResponse("payments/detail.html", {
+        "request": request,
+        "current_user": user,
+        "payment": payment,
+        "vehicle": vehicle,
+        "resident": resident,
+        "operator": operator,
+        "pauses": pauses
     })

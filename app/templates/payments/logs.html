@@ -20,6 +20,33 @@
     /* Result count pinned to the far right of the filter bar (plain text, no frame) */
     .filter-result-count { margin-left: auto; align-self: center; color: #6c757d; font-size: 0.85rem; white-space: nowrap; }
     .filter-result-count strong { color: #0d6efd; font-weight: 600; margin: 0 2px; }
+    /* Custom right-click context menu for payment rows */
+    .payment-context-menu {
+        position: fixed;
+        z-index: 3000;
+        min-width: 140px;
+        background: #fff;
+        border: 1px solid #dee2e6;
+        border-radius: 0.375rem;
+        box-shadow: 0 0.5rem 1rem rgba(0,0,0,0.15);
+        padding: 0.25rem 0;
+        display: none;
+    }
+    .payment-context-menu .context-menu-item {
+        display: block;
+        width: 100%;
+        padding: 0.4rem 1rem;
+        border: 0;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+        font-size: 0.85rem;
+        color: #212529;
+    }
+    .payment-context-menu .context-menu-item:hover {
+        background-color: #e9ecef;
+    }
+    .table tbody tr { cursor: pointer; }
 </style>
 <div class="row">
     <div class="col">
@@ -89,7 +116,7 @@
                     </thead>
                     <tbody>
                         {% for item in payments %}
-                        <tr>
+                        <tr data-payment-id="{{ item.payment.id }}">
                             <td>
                                 {% if (not item.payment.invoice or item.payment.invoice.status is invoice_status 'CANCELLED' or item.payment.invoice.status is invoice_status 'REVERSED') and item.payment.amount > 0 %}
                                 <input type="checkbox" class="payment-checkbox" value="{{ item.payment.id }}" onchange="updateMergeBtn()">
@@ -133,6 +160,11 @@
             </div>
         </div>
     </div>
+</div>
+
+<!-- Custom right-click context menu for payment rows -->
+<div id="paymentContextMenu" class="payment-context-menu">
+    <button type="button" class="context-menu-item" id="ctxViewDetail">📄 缴费详情</button>
 </div>
 {% endblock %}
 
@@ -189,5 +221,64 @@ function initPauseColToggle() {
 }
 
 document.addEventListener('DOMContentLoaded', initPauseColToggle);
+
+// ===== Right-click context menu on payment rows =====
+var currentContextPaymentId = null;
+
+function hideContextMenu() {
+    var menu = document.getElementById('paymentContextMenu');
+    if (menu) menu.style.display = 'none';
+    currentContextPaymentId = null;
+}
+
+function showContextMenu(x, y, paymentId) {
+    var menu = document.getElementById('paymentContextMenu');
+    if (!menu) return;
+    currentContextPaymentId = paymentId;
+    menu.style.display = 'block';
+    // Keep the menu inside the viewport.
+    var rect = menu.getBoundingClientRect();
+    var menuX = x;
+    var menuY = y;
+    if (menuX + rect.width > window.innerWidth) menuX = window.innerWidth - rect.width - 8;
+    if (menuY + rect.height > window.innerHeight) menuY = window.innerHeight - rect.height - 8;
+    menu.style.left = menuX + 'px';
+    menu.style.top = menuY + 'px';
+}
+
+document.addEventListener('DOMContentLoaded', function() {
+    var table = document.querySelector('.table-scroll');
+    if (table) {
+        table.addEventListener('contextmenu', function(e) {
+            var row = e.target.closest('tr[data-payment-id]');
+            if (!row) return;
+            e.preventDefault();
+            var paymentId = row.getAttribute('data-payment-id');
+            showContextMenu(e.clientX, e.clientY, paymentId);
+        });
+    }
+
+    var viewBtn = document.getElementById('ctxViewDetail');
+    if (viewBtn) {
+        viewBtn.addEventListener('click', function() {
+            if (currentContextPaymentId) {
+                window.location.href = '/payments/' + currentContextPaymentId;
+            }
+            hideContextMenu();
+        });
+    }
+
+    // Dismiss the menu on any outside click / scroll / Esc.
+    document.addEventListener('click', function(e) {
+        var menu = document.getElementById('paymentContextMenu');
+        if (menu && menu.style.display === 'block' && !menu.contains(e.target)) {
+            hideContextMenu();
+        }
+    });
+    window.addEventListener('scroll', hideContextMenu, true);
+    document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') hideContextMenu();
+    });
+});
 </script>
 {% endblock %}
