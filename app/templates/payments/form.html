@@ -117,7 +117,7 @@
                     <div class="col-md-6">
                         <p><strong>车牌号:</strong> {{ vehicle.plate_number }}
                         {% if vehicle.is_garage %}
-                        <span class="badge bg-info ms-2">车库车</span>
+                        <span class="badge bg-info ms-2">车库</span>
                         {% endif %}
                         </p>
                         <p><strong>所属住户:</strong> {{ vehicle.resident.room_number }} - {{ vehicle.resident.owner_name }}</p>
@@ -131,7 +131,7 @@
                 </div>
                 {% if vehicle.is_garage %}
                 <div class="mt-3 p-3 bg-info-subtle rounded">
-                    <p class="text-info"><strong>车库车说明:</strong> 此车辆已登记为车库车，有效期内无需缴纳停车费。如需延期，请前往前台办理车库延期手续。</p>
+                    <p class="text-info"><strong>车库说明:</strong> 此车辆已登记为车库，有效期内无需缴纳停车费。如需延期，请前往前台办理车库延期手续。</p>
                     {% if vehicle.garage_number %}
                     <p class="text-info"><strong>车库编号:</strong> {{ vehicle.garage_number }}</p>
                     {% endif %}

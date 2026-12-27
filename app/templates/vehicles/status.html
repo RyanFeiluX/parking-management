@@ -59,12 +59,12 @@
 
 <div class="row mb-2 g-2">
     <div class="col">
-        <div class="card bg-success text-white status-card" data-category="free" onclick="toggleCategory('free')">
+        <div class="card bg-success text-white status-card" data-category="garage" onclick="toggleCategory('garage')">
             <div class="card-body py-2">
                 <div class="row align-items-center">
                     <div class="col">
-                        <div class="text-sm">免费</div>
-                        <div class="text-2xl font-bold">{{ free_vehicles|length }}</div>
+                        <div class="text-sm">车库</div>
+                        <div class="text-2xl font-bold">{{ garage_vehicles|length }}</div>
                     </div>
                     <div class="col-auto">🟢</div>
                 </div>
@@ -127,9 +127,9 @@
 
 <div class="vehicle-list-scroll">
 
-{% if free_vehicles %}
-<div class="card mb-4 vehicle-section" data-category="free">
-    <div class="card-header bg-success text-white">🟢 免费 ({{ free_vehicles|length }})</div>
+{% if garage_vehicles %}
+<div class="card mb-4 vehicle-section" data-category="garage">
+    <div class="card-header bg-success text-white">🟢 车库 ({{ garage_vehicles|length }})</div>
     <div class="card-body">
                 <table class="table table-striped">
                     <thead>
@@ -144,7 +144,7 @@
                         </tr>
                     </thead>
                     <tbody>
-                        {% for item in free_vehicles %}
+                        {% for item in garage_vehicles %}
                         <tr class="clickable-row" data-resident-id="{{ item.vehicle.resident.id if item.vehicle.resident else '' }}">
                             <td>{{ item.vehicle.resident.room_number if item.vehicle.resident else '-' }}</td>
                             <td>{{ item.vehicle.plate_number }}</td>
@@ -329,7 +329,7 @@
 
 </div>
 
-{% if not free_vehicles and not paused_vehicles and not contract_vehicles and not urge_vehicles and not expired_vehicles %}
+{% if not garage_vehicles and not paused_vehicles and not contract_vehicles and not urge_vehicles and not expired_vehicles %}
 <div class="card">
     <div class="card-body text-center text-muted">
         暂无车辆数据

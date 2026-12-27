@@ -170,12 +170,12 @@
                                 {% if item.vehicle.is_garage %}
                                 {{ item.vehicle.garage_number or '-' }}
                                 {% else %}
-                                {{ item.status.detail.split('至')[0] if item.status.status in ('免费', '合约') else '-' }}
+                                {{ item.status.detail.split('至')[0] if item.status.status in ('车库', '合约') else '-' }}
                                 {% endif %}
                             </td>
                             <td>
-                                {% if item.status.status == '免费' %}
-                                <span class="badge bg-success">🟢 免费</span>
+                                {% if item.status.status == '车库' %}
+                                <span class="badge bg-success">🟢 车库</span>
                                 {% elif item.status.status == '暂停' %}
                                 <span class="badge bg-secondary">⚪ 暂停</span>
                                 {% elif item.status.status == '合约' %}
@@ -193,7 +193,7 @@
                                 <a href="/vehicles/{{ item.vehicle.id }}/edit" class="btn btn-sm btn-info">编辑</a>
                                 {% if resident.is_special %}
                                     {% if current_user.role == 'super_admin' %}
-                                    {% if item.status.status in ['合约', '免费', '暂停'] %}
+                                    {% if item.status.status in ['合约', '车库', '暂停'] %}
                                     <button type="button" class="btn btn-sm btn-warning"
                                             onclick="openReplaceModal({{ item.vehicle.id }}, '{{ item.vehicle.plate_number }}', {{ item.vehicle.sort_order }})">
                                         替换
@@ -216,7 +216,7 @@
                                     {% endif %}
                                 {% else %}
                                     {% if current_user.role in ['admin', 'super_admin'] %}
-                                    {% if item.status.status in ['合约', '免费', '暂停'] %}
+                                    {% if item.status.status in ['合约', '车库', '暂停'] %}
                                     <button type="button" class="btn btn-sm btn-warning"
                                             onclick="openReplaceModal({{ item.vehicle.id }}, '{{ item.vehicle.plate_number }}', {{ item.vehicle.sort_order }})">
                                         替换
@@ -492,7 +492,7 @@
                         <div class="form-check">
                             <input class="form-check-input" type="checkbox" id="isGarage" name="is_garage">
                             <label class="form-check-label" for="isGarage">
-                                <strong>车库车</strong>（有效期内免费，过期需缴费）
+                                <strong>车库</strong>（有效期内免费，过期需缴费）
                             </label>
                         </div>
                     </div>

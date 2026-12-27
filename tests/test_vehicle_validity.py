@@ -127,6 +127,20 @@ def test_get_vehicle_payment_status_unpaid_registered_returns_expired(db_session
     assert "已登记" in status["detail"]
 
 
+def test_garage_vehicle_in_validity_returns_garage_status(db_session):
+    from app.utils import get_vehicle_payment_status
+
+    r = _make_resident(db_session, room="T-501")
+    v = _make_vehicle(db_session, "京A00040", r)
+    v.is_garage = True
+    v.garage_number = "G-1"
+    v.garage_valid_until = date.today() + timedelta(days=30)
+    db_session.commit()
+
+    status = get_vehicle_payment_status(v, db_session)
+    assert status["status"] == "车库"
+
+
 def test_grace_period_returns_urge_and_overdue_returns_expired(db_session):
     from app.utils import get_vehicle_payment_status
 

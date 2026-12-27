@@ -196,7 +196,7 @@ async def index(request: Request):
     today = date.today()
     current_month = today.replace(day=1)
     
-    free_count = 0
+    garage_count = 0
     paused_count = 0
     contract_count = 0
     urge_count = 0
@@ -206,8 +206,8 @@ async def index(request: Request):
     vehicles = db.query(Vehicle).all()
     for v in vehicles:
         status = get_vehicle_payment_status(v, db)
-        if status["status"] == "免费":
-            free_count += 1
+        if status["status"] == "车库":
+            garage_count += 1
         elif status["status"] == "暂停":
             paused_count += 1
         elif status["status"] == "合约":
@@ -249,7 +249,7 @@ async def index(request: Request):
         "special_active_count": special_active_count,
         "deactivated_special_count": deactivated_special_count,
         "vehicle_count": vehicle_count,
-        "free_count": free_count,
+        "garage_count": garage_count,
         "paused_count": paused_count,
         "contract_count": contract_count,
         "urge_count": urge_count,

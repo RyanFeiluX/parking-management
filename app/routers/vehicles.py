@@ -132,7 +132,7 @@ async def add_vehicle(request: Request, resident_id: int, user: dict = Depends(r
     db.commit()
     
     client_host = request.client.host if request.client else "unknown"
-    log_operation(db, user["user_id"], "create_vehicle", f"车辆 {plate_number}", f"为住户 {resident.room_number} 添加车辆{'（车库车）' if is_garage else ''}", client_host)
+    log_operation(db, user["user_id"], "create_vehicle", f"车辆 {plate_number}", f"为住户 {resident.room_number} 添加车辆{'（车库）' if is_garage else ''}", client_host)
     
     return templates.TemplateResponse("residents/detail.html",
         build_resident_detail_context(resident, db, request, user, extra={"success": "车辆添加成功"}))
@@ -293,7 +293,7 @@ async def edit_vehicle(request: Request, vehicle_id: int, user: dict = Depends(r
     db.commit()
     
     client_host = request.client.host if request.client else "unknown"
-    log_operation(db, user["user_id"], "update_vehicle", f"车辆 {vehicle.plate_number}", f"修改车辆信息{'（车库车）' if is_garage else ''}", client_host)
+    log_operation(db, user["user_id"], "update_vehicle", f"车辆 {vehicle.plate_number}", f"修改车辆信息{'（车库）' if is_garage else ''}", client_host)
     
     resident = vehicle.resident
     return templates.TemplateResponse("residents/detail.html",
@@ -410,7 +410,7 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     is snapshotted into vehicle_history and physically deleted from vehicles.
 
     Eligibility rule: only a vehicle currently in "合约" (包月合约有效),
-    "免费" (车库有效期内), or "暂停" (合约暂停期内) status can be replaced.
+    "车库" (车库有效期内), or "暂停" (合约暂停期内) status can be replaced.
     暂停 is allowed because the paused vehicle carries an active contract with
     a future pause_end, which the new vehicle inherits via inherited_pause_end.
     Vehicles with no active right (催缴 / 过期 / 临时) must use 退出 instead. The
@@ -438,11 +438,11 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     # inherit, so the operator should use 退出 instead.
     from ..utils import get_vehicle_payment_status
     old_status = get_vehicle_payment_status(old_vehicle, db)
-    ELIGIBLE = ("合约", "免费", "暂停")
+    ELIGIBLE = ("合约", "车库", "暂停")
     if old_status["status"] not in ELIGIBLE:
         return templates.TemplateResponse("residents/detail.html",
             build_resident_detail_context(resident, db, request, user,
-                extra={"error": f"仅「合约」「免费（车库有效期内）」「暂停」状态的车辆可替换（当前状态：{old_status['status']}）；其他状态请使用退出"}))
+                extra={"error": f"仅「合约」「车库（有效期内）」「暂停」状态的车辆可替换（当前状态：{old_status['status']}）；其他状态请使用退出"}))
 
     # Incoming plate must not exist. Previously this flow allowed "接管" an
     # unregistered visitor row; that path is removed because visitors have no
@@ -637,7 +637,7 @@ async def vehicle_status(request: Request, user: dict = Depends(require_login)):
 
     vehicles = db.query(Vehicle).all()
 
-    free_vehicles = []
+    garage_vehicles = []
     paused_vehicles = []
     contract_vehicles = []
     urge_vehicles = []
@@ -659,8 +659,8 @@ async def vehicle_status(request: Request, user: dict = Depends(require_login)):
         # 催缴 section only lists contracts already past due but still inside
         # the grace period (status_start marks the first day past due).
         # Unregistered temp vehicles stay out.
-        if status["status"] == "免费":
-            free_vehicles.append(entry)
+        if status["status"] == "车库":
+            garage_vehicles.append(entry)
         elif status["status"] == "暂停":
             paused_vehicles.append(entry)
         elif status["status"] == "合约":
@@ -673,7 +673,7 @@ async def vehicle_status(request: Request, user: dict = Depends(require_login)):
     return templates.TemplateResponse("vehicles/status.html", {
         "request": request,
         "current_user": user,
-        "free_vehicles": free_vehicles,
+        "garage_vehicles": garage_vehicles,
         "paused_vehicles": paused_vehicles,
         "contract_vehicles": contract_vehicles,
         "urge_vehicles": urge_vehicles,

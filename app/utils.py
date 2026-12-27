@@ -110,12 +110,12 @@ def get_vehicle_payment_status(vehicle, db):
     # 检查是否是车库车
     if vehicle.is_garage and vehicle.garage_number and vehicle.garage_valid_until:
         if vehicle.garage_valid_until >= today:
-            # 车库有效期内：免费
+            # 车库有效期内：车库
             return {
-                "status": "免费",
+                "status": "车库",
                 "status_start": None,
                 "status_end": vehicle.garage_valid_until.isoformat(),
-                "detail": f"车库车（{vehicle.garage_number}），有效至{vehicle.garage_valid_until.strftime('%Y-%m-%d')}"
+                "detail": f"车库（{vehicle.garage_number}），有效至{vehicle.garage_valid_until.strftime('%Y-%m-%d')}"
             }
         else:
             # 车库过期：按包月车过期处理（有过期容忍期）
@@ -288,7 +288,7 @@ def get_applicable_discount(vehicle, db):
 
 def calculate_payment_amount(vehicle, period_type, months, db, pause_months=0):
     if vehicle.is_garage:
-        return {"amount": 0, "base_amount": 0, "discount_amount": 0, "summary": "车库车 - 无需缴费", "tier": None, "discount": None}
+        return {"amount": 0, "base_amount": 0, "discount_amount": 0, "summary": "车库 - 无需缴费", "tier": None, "discount": None}
     
     tier = get_applicable_fee_tier(vehicle, db)
     discount = get_applicable_discount(vehicle, db)

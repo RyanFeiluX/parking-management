@@ -17,7 +17,7 @@ async def stats_dashboard(request: Request, user: dict = Depends(require_login))
     today = date.today()
     current_month = today.replace(day=1)
     
-    free_count = 0
+    garage_count = 0
     contract_count = 0
     urge_count = 0
     temp_count = 0
@@ -28,8 +28,8 @@ async def stats_dashboard(request: Request, user: dict = Depends(require_login))
     vehicles = db.query(Vehicle).all()
     for v in vehicles:
         status = get_vehicle_payment_status(v, db)
-        if status["status"] == "免费":
-            free_count += 1
+        if status["status"] == "车库":
+            garage_count += 1
         elif status["status"] == "合约":
             contract_count += 1
         elif status["status"] == "催缴":
@@ -106,7 +106,7 @@ async def stats_dashboard(request: Request, user: dict = Depends(require_login))
         "deactivated_special_count": deactivated_special_count or 0,
         "vehicle_count": vehicle_count or 0,
         "user_count": user_count or 0,
-        "free_count": free_count or 0,
+        "garage_count": garage_count or 0,
         "contract_count": contract_count or 0,
         "urge_count": urge_count or 0,
         "temp_count": temp_count or 0,
