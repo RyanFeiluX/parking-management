@@ -98,6 +98,19 @@
         </div>
     </div>
     <div class="col">
+        <div class="card bg-warning text-white status-card" data-category="urge" onclick="toggleCategory('urge')">
+            <div class="card-body py-2">
+                <div class="row align-items-center">
+                    <div class="col">
+                        <div class="text-sm">催缴</div>
+                        <div class="text-2xl font-bold">{{ urge_vehicles|length }}</div>
+                    </div>
+                    <div class="col-auto">🟠</div>
+                </div>
+            </div>
+        </div>
+    </div>
+    <div class="col">
         <div class="card bg-danger text-white status-card" data-category="expired" onclick="toggleCategory('expired')">
             <div class="card-body py-2">
                 <div class="row align-items-center">
@@ -234,6 +247,44 @@
 </div>
 {% endif %}
 
+{% if urge_vehicles %}
+<div class="card mb-4 vehicle-section" data-category="urge">
+    <div class="card-header bg-warning text-white">🟠 催缴 ({{ urge_vehicles|length }})</div>
+    <div class="card-body">
+                <table class="table table-striped">
+                    <thead>
+                        <tr>
+                            <th>房号</th>
+                            <th>车牌号</th>
+                            <th>备注</th>
+                            <th>状态说明</th>
+                            <th>开票</th>
+                            <th>操作</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        {% for item in urge_vehicles %}
+                        <tr class="clickable-row" data-resident-id="{{ item.vehicle.resident.id if item.vehicle.resident else '' }}">
+                            <td>{{ item.vehicle.resident.room_number if item.vehicle.resident else '-' }}</td>
+                            <td>{{ item.vehicle.plate_number }}</td>
+                            <td>{{ item.vehicle.remark or '-' }}</td>
+                            <td>{{ item.status.detail }}</td>
+                            <td>{% if item.has_invoice %}<span class="badge bg-success">已申请</span>{% else %}-{% endif %}</td>
+                            <td>
+                                {% if item.vehicle.is_garage %}
+                                <span class="btn btn-sm btn-secondary btn-quick-pay disabled">快速缴费</span>
+                                {% elif item.vehicle.resident %}
+                                <a href="/payments?plate={{ item.vehicle.plate_number }}" class="btn btn-sm btn-primary btn-quick-pay">快速缴费</a>
+                                {% endif %}
+                            </td>
+                        </tr>
+                        {% endfor %}
+                    </tbody>
+                </table>
+    </div>
+</div>
+{% endif %}
+
 {% if expired_vehicles %}
 <div class="card vehicle-section" data-category="expired">
     <div class="card-header bg-danger text-white">🔴 过期 ({{ expired_vehicles|length }})</div>
@@ -278,7 +329,7 @@
 
 </div>
 
-{% if not free_vehicles and not paused_vehicles and not contract_vehicles and not expired_vehicles %}
+{% if not free_vehicles and not paused_vehicles and not contract_vehicles and not urge_vehicles and not expired_vehicles %}
 <div class="card">
     <div class="card-body text-center text-muted">
         暂无车辆数据

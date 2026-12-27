@@ -121,11 +121,11 @@ def get_vehicle_payment_status(vehicle, db):
             # 车库过期：按包月车过期处理（有过期容忍期）
             days_past = (today - vehicle.garage_valid_until).days
             if days_past <= grace_days:
-                # 在宽限期内：临时
+                # 在宽限期内：催缴
                 grace_end = vehicle.garage_valid_until + timedelta(days=grace_days)
                 remaining_days = (grace_end - today).days
                 return {
-                    "status": "临时",
+                    "status": "催缴",
                     "status_start": (vehicle.garage_valid_until + timedelta(days=1)).isoformat(),
                     "status_end": grace_end.isoformat(),
                     "detail": f"车库已过期，宽限期内(还剩{remaining_days}天)"
@@ -169,7 +169,7 @@ def get_vehicle_payment_status(vehicle, db):
                 grace_end = inherited_paid_to + timedelta(days=grace_days)
                 remaining_days = (grace_end - today).days
                 return {
-                    "status": "临时",
+                    "status": "催缴",
                     "status_start": (inherited_paid_to + timedelta(days=1)).isoformat(),
                     "status_end": grace_end.isoformat(),
                     "detail": f"到期，宽限期内(还剩{remaining_days}天)"
@@ -183,8 +183,10 @@ def get_vehicle_payment_status(vehicle, db):
                     "status_end": None,
                     "detail": f"已过期{expired_days}天"
                 }
+        # A newly registered vehicle with no payment record is treated as
+        # expired by default instead of waiting in the reminder bucket.
         return {
-            "status": "临时",
+            "status": "过期",
             "status_start": None,
             "status_end": None,
             "detail": "已登记免缴费" if vehicle.is_garage else "已登记未缴费"
@@ -206,7 +208,7 @@ def get_vehicle_payment_status(vehicle, db):
         grace_end = paid_to + timedelta(days=grace_days)
         remaining_days = (grace_end - today).days
         return {
-            "status": "临时",
+            "status": "催缴",
             "status_start": (paid_to + timedelta(days=1)).isoformat(),
             "status_end": grace_end.isoformat(),
             "detail": f"到期，宽限期内(还剩{remaining_days}天)"

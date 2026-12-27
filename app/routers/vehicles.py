@@ -413,7 +413,7 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     "免费" (车库有效期内), or "暂停" (合约暂停期内) status can be replaced.
     暂停 is allowed because the paused vehicle carries an active contract with
     a future pause_end, which the new vehicle inherits via inherited_pause_end.
-    Vehicles with no active right (临时 / 过期) must use 退出 instead. The
+    Vehicles with no active right (催缴 / 过期 / 临时) must use 退出 instead. The
     incoming plate must also not exist in the vehicles table at all: there is
     no "接管访客" path, because 临时 visitors have no contract semantics to
     merge with.
@@ -434,7 +434,7 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     # Eligibility: replacement exists to hand over an active contract (for
     # 包月车), an active garage right (for 车库车), or an active contract
     # that is currently paused (暂停 car inherits pause_end). Anything else —
-    # 临时 (未缴费 / 宽限期 / 访客) and 过期 — has no active right to
+    # 催缴 (未缴费 / 宽限期), 临时 (访客) and 过期 — have no active right to
     # inherit, so the operator should use 退出 instead.
     from ..utils import get_vehicle_payment_status
     old_status = get_vehicle_payment_status(old_vehicle, db)
@@ -468,6 +468,11 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     # get_vehicle_payment_status falls back to these columns so the operator
     # does not see "未缴费" the moment a contract is swapped in.
     old_paid_to = max((p.period_end for p in old_vehicle.payments), default=None)
+    # A replacement vehicle may itself have no own payments and only carry
+    # inherited snapshots; pass those through so chained swaps keep the
+    # contract lifecycle continuous instead of falling back to 未缴费.
+    if old_paid_to is None:
+        old_paid_to = old_vehicle.inherited_paid_to
     old_pause_end = None
     from sqlalchemy import exists as sa_exists
     active_pause = db.query(VehiclePause).filter(
@@ -483,6 +488,8 @@ async def replace_vehicle(request: Request, vehicle_id: int, user: dict = Depend
     ).first()
     if active_pause:
         old_pause_end = active_pause.pause_end
+    elif old_vehicle.inherited_pause_end and old_vehicle.inherited_pause_end >= now.date():
+        old_pause_end = old_vehicle.inherited_pause_end
 
     # Incoming plate is guaranteed fresh (existing rejected above), so there
     # is only the "正常新建" path.
@@ -633,6 +640,7 @@ async def vehicle_status(request: Request, user: dict = Depends(require_login)):
     free_vehicles = []
     paused_vehicles = []
     contract_vehicles = []
+    urge_vehicles = []
     expired_vehicles = []
 
     from ..utils import get_vehicle_payment_status
@@ -648,15 +656,17 @@ async def vehicle_status(request: Request, user: dict = Depends(require_login)):
         status = get_vehicle_payment_status(v, db)
 
         entry = {"vehicle": v, "status": status, "has_invoice": has_invoice}
-        # The status page only surfaces contract-lifecycle buckets. Temp
-        # vehicles (unregistered visitors, grace-period entries) are billed
-        # via the external API and intentionally NOT displayed here.
+        # 催缴 section only lists contracts already past due but still inside
+        # the grace period (status_start marks the first day past due).
+        # Unregistered temp vehicles stay out.
         if status["status"] == "免费":
             free_vehicles.append(entry)
         elif status["status"] == "暂停":
             paused_vehicles.append(entry)
         elif status["status"] == "合约":
             contract_vehicles.append(entry)
+        elif status["status"] == "催缴" and status.get("status_start"):
+            urge_vehicles.append(entry)
         elif status["status"] == "过期":
             expired_vehicles.append(entry)
 
@@ -666,6 +676,7 @@ async def vehicle_status(request: Request, user: dict = Depends(require_login)):
         "free_vehicles": free_vehicles,
         "paused_vehicles": paused_vehicles,
         "contract_vehicles": contract_vehicles,
+        "urge_vehicles": urge_vehicles,
         "expired_vehicles": expired_vehicles,
         "filter_type": filter_type
     })

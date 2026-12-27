@@ -12,6 +12,9 @@
                 <span class="float-right">{{ arrears|length }} 辆</span>
             </div>
             <div class="card-body">
+                <div class="alert alert-warning py-2 mb-3">
+                    过期车辆按临时车费率计费；宽限期内的催缴车辆不在本清单中。
+                </div>
                 {% if arrears %}
                 <table class="table table-striped">
                     <thead>

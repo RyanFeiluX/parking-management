@@ -176,10 +176,14 @@
                             <td>
                                 {% if item.status.status == '免费' %}
                                 <span class="badge bg-success">🟢 免费</span>
+                                {% elif item.status.status == '暂停' %}
+                                <span class="badge bg-secondary">⚪ 暂停</span>
                                 {% elif item.status.status == '合约' %}
                                 <span class="badge bg-primary">🔵 合约</span>
                                 {% elif item.status.status == '临时' %}
-                                <span class="badge bg-warning">🟡 临时</span>
+                                <span class="badge bg-info">🟡 临时</span>
+                                {% elif item.status.status == '催缴' %}
+                                <span class="badge bg-warning text-dark">🟠 催缴</span>
                                 {% else %}
                                 <span class="badge bg-danger">🔴 过期</span>
                                 {% endif %}

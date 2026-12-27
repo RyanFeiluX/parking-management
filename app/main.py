@@ -199,6 +199,7 @@ async def index(request: Request):
     free_count = 0
     paused_count = 0
     contract_count = 0
+    urge_count = 0
     temp_count = 0
     expired_count = 0
     
@@ -211,6 +212,8 @@ async def index(request: Request):
             paused_count += 1
         elif status["status"] == "合约":
             contract_count += 1
+        elif status["status"] == "催缴":
+            urge_count += 1
         elif status["status"] == "临时":
             temp_count += 1
         elif status["status"] == "过期":
@@ -249,6 +252,7 @@ async def index(request: Request):
         "free_count": free_count,
         "paused_count": paused_count,
         "contract_count": contract_count,
+        "urge_count": urge_count,
         "temp_count": temp_count,
         "expired_count": expired_count,
         "monthly_total": monthly_total,

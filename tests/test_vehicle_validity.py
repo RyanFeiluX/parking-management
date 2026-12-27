@@ -28,7 +28,7 @@ from fastapi.testclient import TestClient
 
 from app.database import Base
 from app.main import app
-from app.models import Resident, Vehicle, SystemSetting
+from app.models import Resident, Vehicle, SystemSetting, PaymentRecord
 
 
 @pytest.fixture()
@@ -115,19 +115,54 @@ def test_count_effective_vehicles_excludes_history(db_session):
     assert count_effective_vehicles(db_session, r.id) == 2
 
 
-def test_get_vehicle_payment_status_history_returns_temp(db_session):
-    """After v16 migration, get_vehicle_payment_status no longer sees history
-    rows (they live in vehicle_history). This test verifies the function
-    still behaves predictably for active vehicles."""
+def test_get_vehicle_payment_status_unpaid_registered_returns_expired(db_session):
+    """A newly registered vehicle with no payment record defaults to 过期."""
     from app.utils import get_vehicle_payment_status
 
     r = _make_resident(db_session)
     v_active = _make_vehicle(db_session, "京A00003", r, validity="生效")
 
     status = get_vehicle_payment_status(v_active, db_session)
-    # Active vehicle without payments is reported as a temp/unbilled entry.
-    assert status["status"] == "临时"
+    assert status["status"] == "过期"
     assert "已登记" in status["detail"]
+
+
+def test_grace_period_returns_urge_and_overdue_returns_expired(db_session):
+    from app.utils import get_vehicle_payment_status
+
+    today = date.today()
+    r = _make_resident(db_session, room="T-401")
+
+    v_grace = _make_vehicle(db_session, "京A00030", r, sort_order=1)
+    db_session.add(PaymentRecord(
+        vehicle_id=v_grace.id,
+        period_start=today - timedelta(days=35),
+        period_end=today - timedelta(days=5),
+        period_type="包月",
+        amount=200,
+        paid_on=today - timedelta(days=35),
+        receipt_date=today - timedelta(days=35),
+        receipt_number="T-1",
+    ))
+    db_session.commit()
+    grace_status = get_vehicle_payment_status(v_grace, db_session)
+    assert grace_status["status"] == "催缴"
+    assert grace_status["status_start"] is not None
+
+    v_overdue = _make_vehicle(db_session, "京A00031", r, sort_order=2)
+    db_session.add(PaymentRecord(
+        vehicle_id=v_overdue.id,
+        period_start=today - timedelta(days=60),
+        period_end=today - timedelta(days=30),
+        period_type="包月",
+        amount=200,
+        paid_on=today - timedelta(days=60),
+        receipt_date=today - timedelta(days=60),
+        receipt_number="T-2",
+    ))
+    db_session.commit()
+    overdue_status = get_vehicle_payment_status(v_overdue, db_session)
+    assert overdue_status["status"] == "过期"
 
 
 # ---- External API endpoint --------------------------------------------------
