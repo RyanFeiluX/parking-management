@@ -247,8 +247,8 @@ async def create_invoice_page(request: Request, user: dict = Depends(require_log
             error = "选择的交费记录必须属于同一住户"
         if not error:
             vehicles = set(p.vehicle_id for p in payments)
-            if len(vehicles) > 3:
-                error = "一次开票申请最多包含 3 辆车的交费记录"
+            if len(vehicles) > 10:
+                error = "一次开票申请最多包含 10 辆车的交费记录"
 
     presets = []
     setting = db.query(SystemSetting).filter_by(key="invoice_title_presets").first()
@@ -342,10 +342,10 @@ async def create_invoice(request: Request, user: dict = Depends(require_login)):
             "request": request, "current_user": user, **common_ctx,
             "error": "选择的交费记录必须属于同一住户"
         })
-    if len(vehicles) > 3:
+    if len(vehicles) > 10:
         return templates.TemplateResponse("invoices/form.html", {
             "request": request, "current_user": user, **common_ctx,
-            "error": "一次开票申请最多包含 3 辆车的交费记录"
+            "error": "一次开票申请最多包含 10 辆车的交费记录"
         })
 
     if not title:
