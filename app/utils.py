@@ -108,7 +108,16 @@ def get_vehicle_payment_status(vehicle, db):
         }
     
     # 检查是否是车库车
-    if vehicle.is_garage and vehicle.garage_number and vehicle.garage_valid_until:
+    if vehicle.is_garage:
+        # A garage vehicle without an expiry date is open-ended (长期有效).
+        if vehicle.garage_valid_until is None:
+            garage_label = f"车库（{vehicle.garage_number}）" if vehicle.garage_number else "车库"
+            return {
+                "status": "车库",
+                "status_start": None,
+                "status_end": None,
+                "detail": f"{garage_label}，长期有效"
+            }
         if vehicle.garage_valid_until >= today:
             # 车库有效期内：车库
             return {

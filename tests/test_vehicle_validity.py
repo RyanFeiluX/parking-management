@@ -141,6 +141,38 @@ def test_garage_vehicle_in_validity_returns_garage_status(db_session):
     assert status["status"] == "车库"
 
 
+def test_garage_vehicle_without_valid_until_is_long_term_garage(db_session):
+    """A garage vehicle with no expiry date must stay 车库 (长期有效),
+    not fall through to the unpaid registered -> 过期 branch."""
+    from app.utils import get_vehicle_payment_status
+
+    r = _make_resident(db_session, room="T-502")
+    v = _make_vehicle(db_session, "京A00041", r)
+    v.is_garage = True
+    v.garage_number = "会所二楼观堂"
+    v.garage_valid_until = None
+    db_session.commit()
+
+    status = get_vehicle_payment_status(v, db_session)
+    assert status["status"] == "车库"
+    assert status["status_end"] is None
+    assert "长期有效" in status["detail"]
+
+
+def test_garage_vehicle_without_number_is_still_garage(db_session):
+    from app.utils import get_vehicle_payment_status
+
+    r = _make_resident(db_session, room="T-503")
+    v = _make_vehicle(db_session, "京A00042", r)
+    v.is_garage = True
+    v.garage_number = None
+    v.garage_valid_until = None
+    db_session.commit()
+
+    status = get_vehicle_payment_status(v, db_session)
+    assert status["status"] == "车库"
+
+
 def test_grace_period_returns_urge_and_overdue_returns_expired(db_session):
     from app.utils import get_vehicle_payment_status
 
