@@ -257,6 +257,7 @@
                             <th>房号</th>
                             <th>车牌号</th>
                             <th>备注</th>
+                            <th>上次缴至</th>
                             <th>状态说明</th>
                             <th>开票</th>
                             <th>操作</th>
@@ -268,6 +269,7 @@
                             <td>{{ item.vehicle.resident.room_number if item.vehicle.resident else '-' }}</td>
                             <td>{{ item.vehicle.plate_number }}</td>
                             <td>{{ item.vehicle.remark or '-' }}</td>
+                            <td>{{ item.status.paid_to or '-' }}</td>
                             <td>{{ item.status.detail }}</td>
                             <td>{% if item.has_invoice %}<span class="badge bg-success">已申请</span>{% else %}-{% endif %}</td>
                             <td>
@@ -306,7 +308,7 @@
                             <td>{{ item.vehicle.resident.room_number if item.vehicle.resident else '-' }}</td>
                             <td>{{ item.vehicle.plate_number }}</td>
                             <td>{{ item.vehicle.remark or '-' }}</td>
-                            <td>{{ item.status.status_start }}</td>
+                            <td>{{ item.status.paid_to or '-' }}</td>
                             <td>{{ item.status.detail }}</td>
                             <td>
                                 {% if item.vehicle.is_garage %}

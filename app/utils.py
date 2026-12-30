@@ -137,6 +137,7 @@ def get_vehicle_payment_status(vehicle, db):
                     "status": "催缴",
                     "status_start": (vehicle.garage_valid_until + timedelta(days=1)).isoformat(),
                     "status_end": grace_end.isoformat(),
+                    "paid_to": vehicle.garage_valid_until.isoformat(),
                     "detail": f"车库已过期，宽限期内(还剩{remaining_days}天)"
                 }
             else:
@@ -147,6 +148,7 @@ def get_vehicle_payment_status(vehicle, db):
                     "status": "过期",
                     "status_start": expired_since.isoformat(),
                     "status_end": None,
+                    "paid_to": vehicle.garage_valid_until.isoformat(),
                     "detail": f"车库已过期{expired_days}天，请办理延期"
                 }
     
@@ -181,6 +183,7 @@ def get_vehicle_payment_status(vehicle, db):
                     "status": "催缴",
                     "status_start": (inherited_paid_to + timedelta(days=1)).isoformat(),
                     "status_end": grace_end.isoformat(),
+                    "paid_to": inherited_paid_to.isoformat(),
                     "detail": f"到期，宽限期内(还剩{remaining_days}天)"
                 }
             else:
@@ -190,6 +193,7 @@ def get_vehicle_payment_status(vehicle, db):
                     "status": "过期",
                     "status_start": expired_since.isoformat(),
                     "status_end": None,
+                    "paid_to": inherited_paid_to.isoformat(),
                     "detail": f"已过期{expired_days}天"
                 }
         # A newly registered vehicle with no payment record is treated as
@@ -220,6 +224,7 @@ def get_vehicle_payment_status(vehicle, db):
             "status": "催缴",
             "status_start": (paid_to + timedelta(days=1)).isoformat(),
             "status_end": grace_end.isoformat(),
+            "paid_to": paid_to.isoformat(),
             "detail": f"到期，宽限期内(还剩{remaining_days}天)"
         }
     else:
@@ -229,6 +234,7 @@ def get_vehicle_payment_status(vehicle, db):
             "status": "过期",
             "status_start": expired_since.isoformat(),
             "status_end": None,
+            "paid_to": paid_to.isoformat(),
             "detail": f"已过期{expired_days}天"
         }
 
